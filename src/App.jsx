@@ -804,6 +804,45 @@ const globalCss = `
     .landing-savings-card { justify-self: center; }
   }
   @media (max-width: 600px) {
+    .blueprint-checkout-overlay { align-items: center !important; padding: 12px !important; }
+    .blueprint-checkout-dialog {
+      display: flex !important;
+      flex-direction: column !important;
+      max-height: calc(100vh - 24px) !important;
+      max-height: calc(100dvh - 24px) !important;
+      overflow: hidden !important;
+      padding: 0 !important;
+    }
+    .blueprint-checkout-content {
+      min-height: 0 !important;
+      overflow-y: auto !important;
+      overscroll-behavior: contain;
+      padding: 18px 18px 10px !important;
+    }
+    .blueprint-checkout-actions {
+      flex: 0 0 auto !important;
+      padding: 10px 18px 14px !important;
+      border-top: 1px solid var(--border) !important;
+      background: var(--bg2) !important;
+    }
+    .blueprint-checkout-heading { margin-bottom: 14px !important; }
+    .blueprint-checkout-icon { font-size: 30px !important; margin-bottom: 6px !important; }
+    .blueprint-checkout-title { font-size: 19px !important; margin-bottom: 5px !important; }
+    .blueprint-checkout-description { font-size: 12px !important; line-height: 1.45 !important; }
+    .blueprint-checkout-benefits { padding: 10px 12px !important; margin-bottom: 12px !important; }
+    .blueprint-checkout-benefits p { font-size: 10px !important; margin-bottom: 7px !important; }
+    .blueprint-checkout-benefits > div { margin-bottom: 3px !important; }
+    .blueprint-checkout-benefits > div > span:last-child { font-size: 11px !important; line-height: 1.35 !important; }
+    .blueprint-checkout-profile { padding: 9px 10px !important; margin-bottom: 0 !important; gap: 8px !important; }
+    .blueprint-checkout-profile p:first-child { font-size: 10px !important; }
+    .blueprint-checkout-profile p:nth-child(2) { font-size: 9px !important; }
+    .blueprint-checkout-email { padding: 11px 13px !important; margin-bottom: 10px !important; font-size: 16px !important; }
+    .blueprint-checkout-waiver { padding: 9px 10px !important; margin-bottom: 12px !important; gap: 8px !important; }
+    .blueprint-checkout-waiver label { font-size: 11px !important; line-height: 1.4 !important; }
+    .blueprint-checkout-pay-button { min-height: 48px !important; padding: 12px 10px !important; font-size: 14px !important; }
+    .blueprint-checkout-delivery-note, .blueprint-checkout-secure-note { font-size: 10px !important; margin-top: 5px !important; }
+    .blueprint-checkout-guarantee { font-size: 11px !important; line-height: 1.45 !important; margin: 10px 0 0 !important; }
+    .blueprint-checkout-cancel { margin-top: 7px !important; min-height: 36px !important; }
     .hero-pad { padding-top: 46px !important; padding-bottom: 30px !important; }
     .landing-hero-copy .hero-h1 { font-size: clamp(35px,9vw,48px) !important; letter-spacing: -1.6px !important; }
     .landing-hero-copy .hero-subheading { font-size: 15px !important; }
@@ -2230,16 +2269,17 @@ const BlueprintModal = memo(function BlueprintModal({ onClose, onBuy, currency, 
   };
 
   return (
-    <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.88)", backdropFilter: "blur(14px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px", animation: "fadeIn 0.2s ease" }}>
-      <form onSubmit={handleSubmit} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="blueprint-dialog-title" style={{ background: "var(--bg2)", border: "1px solid rgba(0,255,180,0.2)", borderRadius: "20px", maxWidth: "min(460px, calc(100vw - 32px))", width: "100%", padding: "36px", boxShadow: "0 40px 80px rgba(0,0,0,0.8)", animation: "scaleIn 0.3s cubic-bezier(0.34,1.56,0.64,1)" }}>
-        <div style={{ textAlign: "center", marginBottom: "24px" }}>
-          <div style={{ fontSize: "40px", marginBottom: "12px" }}>📄</div>
-          <h2 id="blueprint-dialog-title" className="display" style={{ fontSize: "24px", fontWeight: 800, color: "#fff", letterSpacing: "-0.5px", marginBottom: "8px" }}>{isAi ? "Get Your AI Cost Blueprint" : isCodingTools ? "Get Your Coding Tools Blueprint" : "Get Your Cost Blueprint"}</h2>
-          <p style={{ fontSize: "13px", color: "var(--text-muted)", lineHeight: 1.6 }}>
+    <div className="blueprint-checkout-overlay" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 400, background: "rgba(0,0,0,0.88)", backdropFilter: "blur(14px)", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px", animation: "fadeIn 0.2s ease" }}>
+      <form className="blueprint-checkout-dialog" onSubmit={handleSubmit} onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="blueprint-dialog-title" style={{ background: "var(--bg2)", border: "1px solid rgba(0,255,180,0.2)", borderRadius: "20px", maxWidth: "min(460px, calc(100vw - 32px))", width: "100%", padding: "36px", boxShadow: "0 40px 80px rgba(0,0,0,0.8)", animation: "scaleIn 0.3s cubic-bezier(0.34,1.56,0.64,1)" }}>
+        <div className="blueprint-checkout-content">
+        <div className="blueprint-checkout-heading" style={{ textAlign: "center", marginBottom: "24px" }}>
+          <div className="blueprint-checkout-icon" style={{ fontSize: "40px", marginBottom: "12px" }}>📄</div>
+          <h2 id="blueprint-dialog-title" className="display blueprint-checkout-title" style={{ fontSize: "24px", fontWeight: 800, color: "#fff", letterSpacing: "-0.5px", marginBottom: "8px" }}>{isAi ? "Get Your AI Cost Blueprint" : isCodingTools ? "Get Your Coding Tools Blueprint" : "Get Your Cost Blueprint"}</h2>
+          <p className="blueprint-checkout-description" style={{ fontSize: "13px", color: "var(--text-muted)", lineHeight: 1.6 }}>
             Enter your email and you&apos;ll be redirected to secure payment. Your personalised {isAi ? "AI cost remediation" : isCodingTools ? "AI coding tools remediation" : (provider || "cloud")} {isAi || isCodingTools ? "" : "implementation "}guide lands in your inbox within 2 minutes of payment.
           </p>
         </div>
-        <div style={{ background: "var(--green-dim)", border: "1px solid var(--green-border)", borderRadius: "10px", padding: "14px 18px", marginBottom: "20px" }}>
+        <div className="blueprint-checkout-benefits" style={{ background: "var(--green-dim)", border: "1px solid var(--green-border)", borderRadius: "10px", padding: "14px 18px", marginBottom: "20px" }}>
           <p style={{ fontSize: "11px", fontWeight: 700, color: "var(--green)", marginBottom: "10px", letterSpacing: "1px", textTransform: "uppercase" }}>What you get:</p>
           {(isAi
             ? [`Model routing & caching code for ${flaggedCount} flagged issues`, "Spending controls & alert setup steps", "Batch processing code where applicable", "PDF in your inbox in ~2 minutes"]
@@ -2254,7 +2294,7 @@ const BlueprintModal = memo(function BlueprintModal({ onClose, onBuy, currency, 
           ))}
         </div>
         <label htmlFor="blueprint-email" style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "var(--green)", marginBottom: "8px", textTransform: "uppercase", letterSpacing: "1px" }}>Your Email</label>
-        <input
+        <input className="blueprint-checkout-email"
           id="blueprint-email"
           type="email"
           required
@@ -2262,15 +2302,14 @@ const BlueprintModal = memo(function BlueprintModal({ onClose, onBuy, currency, 
           value={email}
           onChange={e => setEmail(e.target.value)}
           style={{ width: "100%", padding: "13px 16px", background: "rgba(255,255,255,0.06)", border: "1.5px solid var(--border)", borderRadius: "10px", color: "#fff", fontSize: "15px", fontFamily: "var(--body)", marginBottom: "14px" }}
-          autoFocus
         />
-        <div style={{ display: "flex", alignItems: "flex-start", gap: "10px", marginBottom: "14px", padding: "12px 14px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "10px" }}>
+        <div className="blueprint-checkout-waiver" style={{ display: "flex", alignItems: "flex-start", gap: "10px", marginBottom: "14px", padding: "12px 14px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: "10px" }}>
           <input type="checkbox" id="withdrawal-cost" required checked={withdrawalChecked} onChange={e => setWithdrawalChecked(e.target.checked)} style={{ marginTop: "2px", accentColor: "#00ffb4", flexShrink: 0, cursor: "pointer" }} />
           <label htmlFor="withdrawal-cost" style={{ fontSize: "12px", color: "#64748b", lineHeight: 1.55, cursor: "pointer" }}>
             I understand this is a digital product delivered immediately and I waive my right of withdrawal upon delivery. See <a href="https://www.kloudaudit.eu/terms/" target="_blank" rel="noopener" style={{ color: "#00ffb4" }}>Terms</a>.
           </label>
         </div>
-        <div style={{
+        <div className="blueprint-checkout-profile" style={{
           background: 'rgba(255,255,255,0.03)',
           border: '1px solid rgba(255,255,255,0.08)',
           borderRadius: '10px',
@@ -2310,18 +2349,21 @@ const BlueprintModal = memo(function BlueprintModal({ onClose, onBuy, currency, 
             View Profile ↗
           </a>
         </div>
-        <button type="submit" className="glow-btn"
+        <p className="blueprint-checkout-guarantee" style={{ fontSize: "12px", color: "var(--text-dim)", textAlign: "center", marginTop: "14px", lineHeight: 1.6 }}>💚 If the Blueprint doesn&apos;t identify at least one actionable fix, email <a href="mailto:admin@kloudaudit.eu" style={{ color: "var(--green)", textDecoration: "none" }}>admin@kloudaudit.eu</a> for a full refund. No questions asked.</p>
+        </div>
+        <div className="blueprint-checkout-actions">
+        <button type="submit" className="glow-btn blueprint-checkout-pay-button"
           disabled={status === "loading" || !withdrawalChecked}
           style={{ background: withdrawalChecked ? "var(--green)" : "rgba(0,255,180,0.4)", color: "#000", border: "none", borderRadius: "12px", padding: "14px", fontSize: "15px", width: "100%", cursor: withdrawalChecked ? "pointer" : "not-allowed", fontFamily: "inherit", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px" }}>
           {status === "loading" ? (
             <><span style={{ display: "inline-block", width: "15px", height: "15px", border: "2px solid #000", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} /> Redirecting to payment...</>
           ) : `Pay ${displayPrice} → Get Blueprint`}
         </button>
-        <p style={{ fontSize: "12px", color: "var(--text-muted)", textAlign: "center", marginTop: "8px", marginBottom: "0" }}>🕐 Delivered to your inbox in ~2 minutes</p>
+        <p className="blueprint-checkout-delivery-note" style={{ fontSize: "12px", color: "var(--text-muted)", textAlign: "center", marginTop: "8px", marginBottom: "0" }}>🕐 Delivered to your inbox in ~2 minutes</p>
         {status === "error" && <p style={{ color: "#f87171", fontSize: "12px", textAlign: "center", marginTop: "10px" }}>Error: {errorMsg} — email admin@kloudaudit.eu</p>}
-        <p style={{ fontSize: "12px", color: "var(--text-dim)", textAlign: "center", marginTop: "14px", lineHeight: 1.6 }}>💚 If the Blueprint doesn&apos;t identify at least one actionable fix, email <a href="mailto:admin@kloudaudit.eu" style={{ color: "var(--green)", textDecoration: "none" }}>admin@kloudaudit.eu</a> for a full refund. No questions asked.</p>
-        <p style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "center", marginTop: "10px" }}>🔒 Secure payment via Stripe · Prices inclusive of applicable taxes · admin@kloudaudit.eu</p>
-        <button type="button" onClick={onClose} style={{ display: "block", margin: "12px auto 0", background: "none", border: "none", color: "var(--text-muted)", fontSize: "12px", cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
+        <p className="blueprint-checkout-secure-note" style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "center", marginTop: "10px" }}>🔒 Secure payment via Stripe · Prices inclusive of applicable taxes · admin@kloudaudit.eu</p>
+        <button type="button" className="blueprint-checkout-cancel" onClick={onClose} style={{ display: "block", margin: "12px auto 0", background: "none", border: "none", color: "var(--text-muted)", fontSize: "12px", cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
+        </div>
       </form>
     </div>
   );
