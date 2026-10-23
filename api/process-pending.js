@@ -93,6 +93,35 @@ function buildCacheKey(productType, meta) {
   return crypto.createHash('sha256').update(raw).digest('hex');
 }
 
+function buildBundleAuditMetadata(meta) {
+  const source = meta || {};
+  return {
+    cost: {
+      ...source,
+      flaggedIssueIds: source.costIssueIds ?? source.flaggedIssueIds ?? '',
+      flaggedIssueLabels: source.costIssueLabels ?? source.flaggedIssueLabels ?? '',
+    },
+    security: {
+      ...source,
+      provider: source.securityProvider || source.provider || 'AWS',
+      flaggedIssueIds: source.securityIssueIds ?? source.flaggedIssueIds ?? '',
+      flaggedIssueLabels: source.securityIssueLabels ?? source.flaggedIssueLabels ?? '',
+    },
+  };
+}
+
+function getBundleIssueCount(meta) {
+  const source = meta || {};
+  const countIssues = value => (value || '').split(',').filter(Boolean).length;
+  if (source.costIssueIds != null || source.securityIssueIds != null) {
+    return Math.max(1, countIssues(source.costIssueIds) + countIssues(source.securityIssueIds));
+  }
+
+  const legacyCount = countIssues(source.flaggedIssueIds) ||
+    (source.flaggedIssueLabels || '').split('||').filter(Boolean).length;
+  return Math.max(1, legacyCount);
+}
+
 async function getCachedReport(cacheKey, supabaseAdmin) {
   try {
     const { data } = await supabaseAdmin
@@ -957,9 +986,10 @@ async function handler(req, res) {
 
         if (isBundle) {
           // Bundle: generate both reports in parallel — 2x value for the customer
+          const { cost: costMeta, security: securityMeta } = buildBundleAuditMetadata(meta);
           const [costKey, secKey] = [
-            buildCacheKey('blueprint', meta),
-            buildCacheKey('security_blueprint', meta),
+            buildCacheKey('blueprint', costMeta),
+            buildCacheKey('security_blueprint', securityMeta),
           ];
           bundleCacheKeys = { costKey, secKey };
           const [cachedCost, cachedSec] = await Promise.all([
@@ -970,11 +1000,11 @@ async function handler(req, res) {
           const [costReport, secReport] = await Promise.all([
             cachedCost ? Promise.resolve(cachedCost) : anthropic.messages.create({
               model: 'claude-sonnet-4-6', max_tokens: 2000,
-              messages: [{ role: 'user', content: buildBlueprintPrompt(meta) }],
+              messages: [{ role: 'user', content: buildBlueprintPrompt(costMeta) }],
             }).then(r => r.content[0].text),
             cachedSec ? Promise.resolve(cachedSec) : anthropic.messages.create({
               model: 'claude-sonnet-4-6', max_tokens: 2000,
-              messages: [{ role: 'user', content: buildSecurityPrompt(meta) }],
+              messages: [{ role: 'user', content: buildSecurityPrompt(securityMeta) }],
             }).then(r => r.content[0].text),
           ]);
 
@@ -1020,12 +1050,11 @@ async function handler(req, res) {
 
         // 3b. Validate Claude response quality before delivery
         const validationType = isBundle ? 'bundle' : isSecur ? 'security' : isCfoReport ? 'cfo_report' : isAiAudit ? 'ai_blueprint' : isCodingToolsAudit ? 'coding_tools_blueprint' : 'blueprint';
-        const flaggedCount = Number(
-          meta.flaggedCount ||
-          ((meta.flaggedIssueIds || '').split(',').filter(Boolean).length) ||
-          ((meta.flaggedIssueLabels || '').split('||').filter(Boolean).length) ||
-          1
-        );
+        const flaggedCount = Number(meta.flaggedCount || (isBundle
+          ? getBundleIssueCount(meta)
+          : ((meta.flaggedIssueIds || '').split(',').filter(Boolean).length) ||
+            ((meta.flaggedIssueLabels || '').split('||').filter(Boolean).length) ||
+            1));
         const minWords = getMinWordCount(validationType, flaggedCount);
         const quality = validateBlueprintQuality(report, validationType, minWords);
 
@@ -1339,3 +1368,5 @@ module.exports.buildCodingToolsPrompt = buildCodingToolsPrompt;
 module.exports.getMinWordCount = getMinWordCount;
 module.exports.validateBlueprintQuality = validateBlueprintQuality;
 module.exports.renderReportMarkdown = renderReportMarkdown;
+module.exports.buildBundleAuditMetadata = buildBundleAuditMetadata;
+module.exports.getBundleIssueCount = getBundleIssueCount;

@@ -1084,23 +1084,43 @@ function ShareCardModal({ savMin, savMax, savPct, flaggedCount, totalChecks, pro
 }
 
 // ── SECURITY BLUEPRINT MODAL ─────────────────────────────────────────────────
-function SecurityBlueprintModal({ onClose, secChecked, currency, provider, companyName }) {
+function SecurityBlueprintModal({
+  onClose,
+  onStartBundleCostAudit,
+  secChecked,
+  currency,
+  provider,
+  securityProvider = provider,
+  companyName,
+  initialProduct = "security",
+  costAudit,
+}) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState("idle"); // idle | loading | success | error
   const [errorMsg, setErrorMsg] = useState("");
-  const [selectedProduct, setSelectedProduct] = useState("security"); // "security" | "bundle"
+  const [selectedProduct, setSelectedProduct] = useState(initialProduct); // "security" | "bundle"
   const [withdrawalChecked, setWithdrawalChecked] = useState(false);
 
   const flaggedIds = Object.keys(secChecked).filter(k => secChecked[k]);
+  const securityIssues = SEC_SECTIONS.flatMap(section => section.checks)
+    .filter(check => secChecked[check.id])
+    .map(({ id, label }) => ({ id, label }));
+  const needsCostAudit = selectedProduct === "bundle" && !costAudit;
   const critCount  = [
     "mfa_all","iam_wildcards","public_buckets","hardcoded_secrets"
   ].filter(id => secChecked[id]).length;
 
-  const canSubmit = email.length > 0 && withdrawalChecked && status !== "loading" && flaggedIds.length > 0;
+  const canSubmit = status !== "loading" && flaggedIds.length > 0 && (
+    needsCostAudit || (email.length > 0 && withdrawalChecked)
+  );
 
   const handlePurchase = async (e) => {
     e.preventDefault();
     if (!canSubmit || flaggedIds.length === 0) return;
+    if (needsCostAudit) {
+      onStartBundleCostAudit?.(securityProvider);
+      return;
+    }
     window.gtag?.('event', 'security_checkout_initiated', { amount: selectedProduct === "bundle" ? (currency.bundleAmount || 34900) : (currency.securityAmount || 11900), currency: currency.stripeCurrency });
     setStatus("loading");
     try {
@@ -1111,14 +1131,17 @@ function SecurityBlueprintModal({ onClose, secChecked, currency, provider, compa
         body: JSON.stringify({
           email,
           provider: provider || "AWS",
-          monthlyBill: 0,
+          securityProvider: securityProvider || provider || "AWS",
+          monthlyBill: costAudit?.monthlyBill || 0,
           companyName: companyName || "Your Company",
-          savingsMin: 0,
-          savingsMax: 0,
+          savingsMin: costAudit?.savingsMin || 0,
+          savingsMax: costAudit?.savingsMax || 0,
           currency: currency.stripeCurrency || "pln",
           currencyAmount: isBundle ? (currency.bundleAmount || 34900) : (currency.securityAmount || 11900),
-          flaggedIssues: flaggedIds.map(id => ({ id, label: id.replace(/_/g, " ") })),
+          flaggedIssues: isBundle ? (costAudit?.flaggedIssues || []) : securityIssues,
+          securityIssues,
           productType: isBundle ? "bundle" : "security_blueprint",
+          sessionId: costAudit?.sessionId,
         }),
       });
       if (!res.ok) {
@@ -1144,7 +1167,7 @@ function SecurityBlueprintModal({ onClose, secChecked, currency, provider, compa
 
   return (
     <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.88)", backdropFilter: "blur(12px)", zIndex: 9999, display: "flex", alignItems: "center", justifyContent: "center", padding: "20px", animation: "fadeIn 0.2s ease" }}>
-      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="sec-blueprint-dialog-title" style={{ background: "linear-gradient(145deg, #0f0f1a, #13131f)", border: "1px solid rgba(248,113,113,0.25)", borderRadius: "24px", maxWidth: "min(480px, calc(100vw - 32px))", width: "100%", overflow: "hidden", boxShadow: "0 32px 80px rgba(0,0,0,0.7), 0 0 0 1px rgba(248,113,113,0.08)", animation: "scaleIn 0.3s cubic-bezier(0.34,1.56,0.64,1)" }}>
+      <div onClick={e => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="sec-blueprint-dialog-title" style={{ background: "linear-gradient(145deg, #0f0f1a, #13131f)", border: "1px solid rgba(248,113,113,0.25)", borderRadius: "24px", maxWidth: "min(480px, calc(100vw - 32px))", width: "100%", maxHeight: "calc(100dvh - 24px)", display: "flex", flexDirection: "column", overflow: "hidden", boxShadow: "0 32px 80px rgba(0,0,0,0.7), 0 0 0 1px rgba(248,113,113,0.08)", animation: "scaleIn 0.3s cubic-bezier(0.34,1.56,0.64,1)" }}>
 
         {/* Header */}
         <div style={{ background: "linear-gradient(135deg, rgba(248,113,113,0.1), rgba(251,146,60,0.08))", borderBottom: "1px solid rgba(248,113,113,0.15)", padding: "28px 32px 22px" }}>
@@ -1152,11 +1175,13 @@ function SecurityBlueprintModal({ onClose, secChecked, currency, provider, compa
             <div>
               <div style={{ display: "inline-flex", alignItems: "center", gap: "7px", background: "rgba(248,113,113,0.12)", border: "1px solid rgba(248,113,113,0.3)", borderRadius: "20px", padding: "4px 12px", marginBottom: "10px" }}>
                 <span style={{ width: "5px", height: "5px", background: "#f87171", borderRadius: "50%", animation: "pulse-dot 2s infinite" }} />
-                <span style={{ fontSize: "11px", color: "#f87171", fontWeight: 700, letterSpacing: "1px" }}>SECURITY BLUEPRINT · ONE-TIME</span>
+                <span style={{ fontSize: "11px", color: "#f87171", fontWeight: 700, letterSpacing: "1px" }}>{selectedProduct === "bundle" ? "COST + SECURITY BUNDLE · ONE-TIME" : "SECURITY BLUEPRINT · ONE-TIME"}</span>
               </div>
-              <h2 id="sec-blueprint-dialog-title" style={{ fontSize: "22px", fontWeight: 800, color: "#fff", letterSpacing: "-0.5px", marginBottom: "4px", fontFamily: "system-ui, sans-serif" }}>Get your Security Blueprint</h2>
+              <h2 id="sec-blueprint-dialog-title" style={{ fontSize: "22px", fontWeight: 800, color: "#fff", letterSpacing: "-0.5px", marginBottom: "4px", fontFamily: "system-ui, sans-serif" }}>{selectedProduct === "bundle" ? "Get both implementation blueprints" : "Get your Security Blueprint"}</h2>
               <p style={{ fontSize: "13px", color: "#94a3b8" }}>
-                Claude AI writes exact remediation for all <strong style={{ color: "#fff" }}>{flaggedIds.length} flagged issues</strong> — delivered to your inbox instantly
+                {selectedProduct === "bundle"
+                  ? <>Your security assessment includes <strong style={{ color: "#fff" }}>{flaggedIds.length} flagged issues</strong>. Both tailored blueprints are delivered to your inbox.</>
+                  : <>Claude AI writes exact remediation for all <strong style={{ color: "#fff" }}>{flaggedIds.length} flagged issues</strong> — delivered to your inbox instantly</>}
               </p>
             </div>
             <button onClick={onClose} aria-label="Close" style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "8px", color: "rgba(255,255,255,0.5)", width: "32px", height: "32px", cursor: "pointer", fontSize: "18px", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>×</button>
@@ -1170,7 +1195,7 @@ function SecurityBlueprintModal({ onClose, secChecked, currency, provider, compa
         </div>
 
         {/* Body */}
-        <div style={{ padding: "26px 32px 32px" }}>
+        <div style={{ padding: "clamp(16px, 5vw, 26px) clamp(16px, 6vw, 32px) 24px", overflowY: "auto", flex: "1 1 auto", minHeight: 0 }}>
           {/* What you get — clear value statement */}
           <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "10px", padding: "12px 16px", marginBottom: "16px" }}>
             <p style={{ fontSize: "11px", fontWeight: 700, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "1px", marginBottom: "8px" }}>Free score shows the problem. Blueprint fixes it.</p>
@@ -1202,7 +1227,14 @@ function SecurityBlueprintModal({ onClose, secChecked, currency, provider, compa
             </div>
           )}
 
-          <form onSubmit={handlePurchase} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+          <form id="security-blueprint-checkout-form" onSubmit={handlePurchase} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+            {needsCostAudit && (
+              <div style={{ background: "rgba(129,140,248,0.08)", border: "1px solid rgba(129,140,248,0.25)", borderRadius: "10px", padding: "14px 16px" }}>
+                <p style={{ fontSize: "13px", color: "#e2e8f0", fontWeight: 700, margin: "0 0 5px" }}>First, complete your free cost audit</p>
+                <p style={{ fontSize: "12px", color: "#94a3b8", lineHeight: 1.5, margin: 0 }}>Your security answers are saved. We’ll take you through the cost checks, then return here so you can unlock both blueprints together.</p>
+              </div>
+            )}
+            {!needsCostAudit && (
             <div>
               <label htmlFor="sec-blueprint-email" style={{ display: "block", fontSize: "11px", fontWeight: 700, color: "#f87171", marginBottom: "7px", textTransform: "uppercase", letterSpacing: "1px" }}>Work Email — Blueprint delivered here</label>
               <input
@@ -1215,14 +1247,15 @@ function SecurityBlueprintModal({ onClose, secChecked, currency, provider, compa
                 onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.12)"}
               />
             </div>
+            )}
 
             {/* Price */}
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: "10px", padding: "14px 16px" }}>
               <div>
-                <p style={{ fontSize: "13px", fontWeight: 700, color: "#fff", margin: "0 0 2px" }}>Security Blueprint</p>
-                <p style={{ fontSize: "12px", color: "#94a3b8", margin: 0 }}>One-time · Delivered within 2 minutes</p>
+                <p style={{ fontSize: "13px", fontWeight: 700, color: "#fff", margin: "0 0 2px" }}>{selectedProduct === "bundle" ? "Cost + Security Bundle" : "Security Blueprint"}</p>
+                <p style={{ fontSize: "12px", color: "#94a3b8", margin: 0 }}>{selectedProduct === "bundle" && needsCostAudit ? "Run your free cost audit before payment" : "One-time · Delivered within 2 minutes"}</p>
               </div>
-              <span style={{ fontSize: "22px", fontWeight: 800, color: "#f87171" }}>{currency.securityPrice || "$29"}</span>
+              <span style={{ fontSize: "22px", fontWeight: 800, color: selectedProduct === "bundle" ? "#a5b4fc" : "#f87171" }}>{selectedProduct === "bundle" ? (currency.bundlePrice || "$89") : (currency.securityPrice || "$29")}</span>
             </div>
 
             {/* Product selector — Security or Bundle */}
@@ -1250,23 +1283,28 @@ function SecurityBlueprintModal({ onClose, secChecked, currency, provider, compa
               </div>
             </div>
 
-            <div style={{ display: "flex", alignItems: "flex-start", gap: "10px", padding: "12px 14px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "10px" }}>
+            {!needsCostAudit && <div style={{ display: "flex", alignItems: "flex-start", gap: "10px", padding: "12px 14px", background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: "10px" }}>
               <input type="checkbox" id="withdrawal-sec" required checked={withdrawalChecked} onChange={e => setWithdrawalChecked(e.target.checked)} style={{ marginTop: "2px", accentColor: "#f87171", flexShrink: 0, cursor: "pointer" }} />
               <label htmlFor="withdrawal-sec" style={{ fontSize: "12px", color: "#64748b", lineHeight: 1.55, cursor: "pointer" }}>
                 I understand this is a digital product delivered immediately and I waive my right of withdrawal upon delivery. See <a href="https://www.kloudaudit.eu/terms/" target="_blank" rel="noopener" style={{ color: "#f87171" }}>Terms</a>.
               </label>
-            </div>
-            <button type="submit" disabled={!canSubmit}
+            </div>}
+          </form>
+        </div>
+
+        <div style={{ padding: "12px clamp(16px, 6vw, 32px) 16px", borderTop: "1px solid rgba(255,255,255,0.07)", background: "#11111d", flexShrink: 0 }}>
+            <button type="submit" form="security-blueprint-checkout-form" disabled={!canSubmit}
               style={{ width: "100%", padding: "15px", borderRadius: "12px", border: "none", background: !canSubmit ? (selectedProduct === "bundle" ? "rgba(99,102,241,0.35)" : "rgba(248,113,113,0.35)") : selectedProduct === "bundle" ? "#818cf8" : "#f87171", color: "#000", fontWeight: 800, fontSize: "15px", cursor: canSubmit ? "pointer" : "not-allowed", display: "flex", alignItems: "center", justifyContent: "center", gap: "8px", boxShadow: canSubmit ? `0 4px 20px ${selectedProduct === "bundle" ? "rgba(99,102,241,0.35)" : "rgba(248,113,113,0.35)"}` : "none", fontFamily: "system-ui, sans-serif", transition: "all 0.2s", opacity: canSubmit ? 1 : 0.55 }}>
-              {status === "loading"
+              {needsCostAudit
+                ? "Run Free Cost Audit →"
+                : status === "loading"
                 ? <><span style={{ display: "inline-block", width: "15px", height: "15px", border: "2px solid #000", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} /> Processing…</>
                 : selectedProduct === "bundle"
                   ? `Pay ${currency.bundlePrice || "$89"} → Get Both Blueprints`
                   : `Pay ${currency.securityPrice || "$29"} → Get Security Blueprint`}
             </button>
-            {status === "error" && <p style={{ color: "#f87171", fontSize: "13px", textAlign: "center", background: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", borderRadius: "8px", padding: "10px" }}>⚠ {errorMsg}</p>}
-            <p style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "center" }}>🔒 Secure checkout via Stripe · Prices inclusive of applicable taxes · No cloud access required</p>
-          </form>
+            {status === "error" && <p style={{ color: "#f87171", fontSize: "13px", textAlign: "center", background: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", borderRadius: "8px", padding: "10px", margin: "8px 0 0" }}>⚠ {errorMsg}</p>}
+            {!needsCostAudit && <p style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "center", margin: "8px 0 0" }}>🔒 Secure checkout via Stripe · Prices inclusive of applicable taxes · No cloud access required</p>}
         </div>
       </div>
     </div>
@@ -3157,6 +3195,7 @@ function App() {
   const [secChecked, setSecChecked] = useState({});
   const [secStep, setSecStep] = useState(0);
   const [showSecBlueprint, setShowSecBlueprint] = useState(false);
+  const [bundleSecurity, setBundleSecurity] = useState(null);
   const [showCfoReport, setShowCfoReport] = useState(false);
   const [showSecSample, setShowSecSample] = useState(false);
   const [secScore, setSecScore] = useState(null); // computed after audit
@@ -3221,8 +3260,10 @@ function App() {
       window.gtag?.('event', 'report_viewed', { flagged_count: flagged.length, savings_min: savMin, savings_max: savMax, provider: provider });
     }
     if (s === 'security_intro') {
+      setBundleSecurity(null);
       window.gtag?.('event', 'security_audit_started', {});
     }
+    if (s === "intro") setBundleSecurity(null);
     setStep(s);
     setPageKey(k => k + 1);
     window.scrollTo(0, 0);
@@ -3234,6 +3275,23 @@ function App() {
     } else if (s === "intro") {
       window.history.pushState({ step: "intro", from: currentStep }, "", "/");
     }
+  };
+
+  const handleStartBundleCostAudit = (securityProvider) => {
+    const cloudProviders = ["AWS", "GCP", "Azure", "Multi-cloud", "Multi-Cloud"];
+    const selectedSecurityProvider = cloudProviders.includes(securityProvider)
+      ? securityProvider
+      : cloudProviders.includes(provider) ? provider : "AWS";
+    setBundleSecurity({
+      checked: { ...secChecked },
+      provider: selectedSecurityProvider,
+    });
+    setProvider(selectedSecurityProvider);
+    setShowSecBlueprint(false);
+    setChecked({});
+    setMonthlyBill("");
+    setActiveSection(0);
+    goTo("intake");
   };
 
   const bill = useMemo(() => parseFloat(monthlyBill) || 0, [monthlyBill]);
@@ -4240,7 +4298,7 @@ aws ec2 describe-reserved-instances \\
         {showBooking && <BookingModal onClose={() => setShowBooking(false)} sessionPrice={currency.sessionPrice} />}
         <Nav showBack onBack={() => goTo("intro")} />
 
-        {showSecBlueprint && <SecurityBlueprintModal onClose={() => setShowSecBlueprint(false)} secChecked={secChecked} currency={currency} provider={provider} companyName={companyName} />}
+        {showSecBlueprint && <SecurityBlueprintModal onClose={() => setShowSecBlueprint(false)} onStartBundleCostAudit={handleStartBundleCostAudit} secChecked={secChecked} currency={currency} provider={provider} securityProvider={provider || "AWS"} companyName={companyName} />}
         {showSecSample && <SecSampleModal onClose={() => setShowSecSample(false)} />}
         {secSectionToast && (
           <div style={{ position: "fixed", top: "80px", right: "24px", zIndex: 999, background: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.3)", borderRadius: "10px", padding: "10px 16px", fontSize: "13px", color: "#f87171", animation: "fadeIn 0.2s ease", pointerEvents: "none", maxWidth: "320px", boxShadow: "0 4px 20px rgba(248,113,113,0.15)" }}>
@@ -4469,7 +4527,7 @@ aws ec2 describe-reserved-instances \\
         <SuspendedParticleBackground />
         {showContact && <ContactModal onClose={() => setShowContact(false)} />}
         {showBooking && <BookingModal onClose={() => setShowBooking(false)} sessionPrice={currency.sessionPrice} />}
-        {showSecBlueprint && <SecurityBlueprintModal onClose={() => setShowSecBlueprint(false)} secChecked={secChecked} currency={currency} provider={provider} companyName={companyName} />}
+        {showSecBlueprint && <SecurityBlueprintModal onClose={() => setShowSecBlueprint(false)} onStartBundleCostAudit={handleStartBundleCostAudit} secChecked={secChecked} currency={currency} provider={provider} securityProvider={provider || "AWS"} companyName={companyName} />}
         <Nav showBack onBack={() => goTo("security_intro")} />
 
         <div style={{ maxWidth: "800px", margin: "0 auto", padding: "40px 24px 100px" }}>
@@ -5818,7 +5876,7 @@ aws iam simulate-principal-policy \\
       {showContact && <ContactModal onClose={() => setShowContact(false)} />}
       {showBooking && <BookingModal onClose={() => setShowBooking(false)} sessionPrice={currency.sessionPrice} />}
       {showBlueprint && <BlueprintModal onClose={() => setShowBlueprint(false)} onBuy={isAiProvider ? handleBuyAiBlueprint : isCodingToolsProvider ? handleBuyCodingToolsBlueprint : handleBuyBlueprint} currency={currency} provider={provider} flaggedCount={flagged.length} productType={blueprintProductType} price={blueprintPrice} amount={blueprintAmount} />}
-        {showCfoReport && <CfoReportModal onClose={() => setShowCfoReport(false)} onBuy={handleBuyCfoReport} currency={currency} provider={provider} savMin={savMin} savMax={savMax} flaggedCount={flagged.length} />}
+      {showCfoReport && <CfoReportModal onClose={() => setShowCfoReport(false)} onBuy={handleBuyCfoReport} currency={currency} provider={provider} savMin={savMin} savMax={savMax} flaggedCount={flagged.length} />}
         {showPricingModal && <PricingModal onClose={() => setShowPricingModal(false)} currency={currency} onStartAudit={() => goTo("intake")} onStartSecAudit={() => goTo("security_intro")} onBlueprintClick={handlePricingBlueprintClick} onAiBlueprintClick={handlePricingAiBlueprintClick} onCodingToolsBlueprintClick={handlePricingCodingToolsBlueprintClick} onSecBlueprintClick={handlePricingSecBlueprintClick} onCfoReportClick={handlePricingCfoReportClick} onSessionClick={() => setShowBooking(true)} onSubscribe={handleBuySubscription} onContactClick={() => setShowContact(true)} subscriptionAvailable={subscriptionAvailable} />}
       <Nav showBack onBack={() => goTo("intro")} />
       <div key={pageKey} style={{ maxWidth: "540px", margin: "0 auto", padding: "60px 24px", position: "relative", zIndex: 1 }}>
@@ -6370,6 +6428,23 @@ aws iam simulate-principal-policy \\
         {showContact && <ContactModal onClose={() => setShowContact(false)} />}
         {showBooking && <BookingModal onClose={() => setShowBooking(false)} sessionPrice={currency.sessionPrice} />}
         {showBlueprint && <BlueprintModal onClose={() => setShowBlueprint(false)} onBuy={isAiProvider ? handleBuyAiBlueprint : isCodingToolsProvider ? handleBuyCodingToolsBlueprint : handleBuyBlueprint} currency={currency} provider={provider} flaggedCount={flagged.length} productType={blueprintProductType} price={blueprintPrice} amount={blueprintAmount} />}
+        {showSecBlueprint && bundleSecurity && <SecurityBlueprintModal
+          onClose={() => setShowSecBlueprint(false)}
+          onStartBundleCostAudit={handleStartBundleCostAudit}
+          secChecked={bundleSecurity.checked}
+          currency={currency}
+          provider={provider}
+          securityProvider={bundleSecurity.provider}
+          companyName={companyName}
+          initialProduct="bundle"
+          costAudit={{
+            monthlyBill: bill,
+            savingsMin: savMin,
+            savingsMax: savMax,
+            flaggedIssues: flagged.map(({ id, label }) => ({ id, label })),
+            sessionId,
+          }}
+        />}
         {showCfoReport && <CfoReportModal onClose={() => setShowCfoReport(false)} onBuy={handleBuyCfoReport} currency={currency} provider={provider} savMin={savMin} savMax={savMax} flaggedCount={flagged.length} />}
         {showPricingModal && <PricingModal onClose={() => setShowPricingModal(false)} currency={currency} onStartAudit={() => goTo("intake")} onStartSecAudit={() => goTo("security_intro")} onBlueprintClick={handlePricingBlueprintClick} onAiBlueprintClick={handlePricingAiBlueprintClick} onSecBlueprintClick={handlePricingSecBlueprintClick} onCfoReportClick={handlePricingCfoReportClick} onSessionClick={() => setShowBooking(true)} onSubscribe={handleBuySubscription} onContactClick={() => setShowContact(true)} subscriptionAvailable={subscriptionAvailable} />}
         <Nav showBack onBack={() => goTo("audit")} />
@@ -6770,6 +6845,17 @@ aws iam simulate-principal-policy \\
                 </div>
               </div>
             </div>
+            {bundleSecurity && (
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "20px", flexWrap: "wrap", background: "linear-gradient(110deg, rgba(99,102,241,0.1), rgba(248,113,113,0.08))", border: "1px solid rgba(129,140,248,0.28)", borderRadius: "14px", padding: "20px 22px", marginBottom: "18px" }}>
+                <div style={{ flex: "1 1 260px" }}>
+                  <p style={{ fontSize: "11px", fontWeight: 800, color: "#a5b4fc", letterSpacing: "1.2px", textTransform: "uppercase", margin: "0 0 6px" }}>Your two audits are ready</p>
+                  <p style={{ fontSize: "14px", color: "#e2e8f0", margin: 0, lineHeight: 1.5 }}>Your security answers are saved. Unlock the cost and security blueprints together with the bundle price.</p>
+                </div>
+                <button onClick={() => setShowSecBlueprint(true)} style={{ flex: "0 1 280px", background: "#818cf8", color: "#080810", border: "none", borderRadius: "10px", padding: "13px 18px", fontSize: "14px", fontWeight: 800, cursor: "pointer" }}>
+                  Continue to Cost + Security Bundle →
+                </button>
+              </div>
+            )}
             <div style={{ display: "flex", justifyContent: "center" }}>
               <button className="ghost-btn" onClick={() => { setAiPreview(null); setAiPreviewLoading(false); goTo("intro"); }} style={{ background: "rgba(255,255,255,0.04)", border: "1px solid var(--border)", color: "var(--text-muted)", borderRadius: "12px", padding: "11px 22px", fontSize: "14px" }}>
                 New Audit

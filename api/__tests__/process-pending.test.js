@@ -3,12 +3,59 @@
 
 const {
   buildBlueprintEmail,
+  buildBundleAuditMetadata,
+  getBundleIssueCount,
   getMinWordCount,
   renderReportMarkdown,
   validateBlueprintQuality,
 } = require('../process-pending');
 
 describe('process-pending quality validation', () => {
+  test('keeps cost and security findings and providers separate for bundle reports', () => {
+    const bundleMeta = buildBundleAuditMetadata({
+      provider: 'GCP',
+      securityProvider: 'AWS',
+      flaggedIssueIds: 'idle_compute',
+      flaggedIssueLabels: 'Idle compute instances',
+      costIssueIds: 'idle_compute',
+      costIssueLabels: 'Idle compute instances',
+      securityIssueIds: 'mfa_all',
+      securityIssueLabels: 'MFA not enforced',
+    });
+
+    expect(bundleMeta.cost).toMatchObject({
+      provider: 'GCP',
+      flaggedIssueIds: 'idle_compute',
+      flaggedIssueLabels: 'Idle compute instances',
+    });
+    expect(bundleMeta.security).toMatchObject({
+      provider: 'AWS',
+      flaggedIssueIds: 'mfa_all',
+      flaggedIssueLabels: 'MFA not enforced',
+    });
+  });
+
+  test('uses legacy shared findings for already-queued bundle jobs', () => {
+    const bundleMeta = buildBundleAuditMetadata({
+      provider: 'Azure',
+      flaggedIssueIds: 'legacy_issue',
+      flaggedIssueLabels: 'Legacy finding',
+    });
+
+    expect(bundleMeta.cost.flaggedIssueIds).toBe('legacy_issue');
+    expect(bundleMeta.security.flaggedIssueIds).toBe('legacy_issue');
+  });
+
+  test('counts findings from both bundle audits for quality validation', () => {
+    expect(getBundleIssueCount({
+      costIssueIds: 'idle_compute,unused_storage',
+      securityIssueIds: 'mfa_all',
+    })).toBe(3);
+    expect(getBundleIssueCount({
+      flaggedIssueIds: 'legacy_issue',
+    })).toBe(1);
+  });
+
   test('scales blueprint minimums from a single-issue floor and caps them', () => {
     expect(getMinWordCount('blueprint', 1)).toBe(250);
     expect(getMinWordCount('blueprint', 2)).toBe(340);

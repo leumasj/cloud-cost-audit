@@ -61,7 +61,7 @@ module.exports = async function handler(req, res)  {
   }
 
   try {
-    const { email, provider, monthlyBill, flaggedIssues, companyName, savingsMin, savingsMax, currency, productType, sessionId, stripeCurrency } = req.body;
+    const { email, provider, monthlyBill, flaggedIssues, securityProvider, securityIssues, companyName, savingsMin, savingsMax, currency, productType, sessionId, stripeCurrency } = req.body;
 
     // Validate product type up front — unknown types are rejected before reaching Stripe
     const VALID_PRODUCT_TYPES = ['blueprint', 'security_blueprint', 'bundle', 'cfo_report', 'subscription', 'session', 'ai_blueprint', 'coding_tools_blueprint'];
@@ -301,16 +301,24 @@ module.exports = async function handler(req, res)  {
     );
 
     const issues = flaggedIssues || [];
+    const securityIssueList = securityIssues || issues;
     const metadata = {
       email,
       type,                                   // ← webhook routing key
       provider: provider || 'AWS',
+      securityProvider: securityProvider || provider || 'AWS',
       monthlyBill: String(monthlyBill || 0),
       companyName: companyName || 'Your Company',
       savingsMin: String(savingsMin || 0),
       savingsMax: String(savingsMax || 0),
       flaggedIssueIds:    issues.map(i => i.id).join(',').substring(0, 499),
       flaggedIssueLabels: issues.map(i => i.label).join('||').substring(0, 499),
+      ...(type === 'bundle' ? {
+        costIssueIds: issues.map(i => i.id).join(',').substring(0, 499),
+        costIssueLabels: issues.map(i => i.label).join('||').substring(0, 499),
+        securityIssueIds: securityIssueList.map(i => i.id).join(',').substring(0, 499),
+        securityIssueLabels: securityIssueList.map(i => i.label).join('||').substring(0, 499),
+      } : {}),
       sessionId: sessionId || '',
     };
 
@@ -329,7 +337,7 @@ module.exports = async function handler(req, res)  {
             description: type === 'security_certificate'
               ? `${provider} security remediation for ${issues.length} flagged issues. CLI commands, IAM policy fixes, compliance mapping. Delivered to ${email} instantly.`
               : type === 'bundle'
-                ? `Complete ${provider} cloud health — Cost Blueprint (CLI fixes, Terraform) + Security Blueprint (IAM fixes, compliance mapping). Delivered to ${email} instantly.`
+                ? `Cost Blueprint for ${provider} + Security Blueprint for ${securityProvider || provider} (CLI fixes, Terraform, IAM fixes, compliance mapping). Delivered to ${email} instantly.`
                 : `Personalised ${provider} fix guide for ${issues.length} detected issues. CLI commands, Terraform snippets, step-by-step. Delivered to ${email} instantly.`,
             images: ['https://kloudaudit.eu/og-image.png'],
           },

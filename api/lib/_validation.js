@@ -74,6 +74,11 @@ const CreateCheckoutSchema = z.object({
     id: z.string().max(50),
     label: z.string().max(200),
   })).max(50),
+  securityProvider: ProviderSchema.optional(),
+  securityIssues: z.array(z.object({
+    id: z.string().max(50),
+    label: z.string().max(200),
+  })).max(50).optional(),
   currency: z.string().regex(/^[a-z]{3}$/, 'Invalid currency code'),
   currencyAmount: z.number().int().min(1).max(1000000), // max $10,000
   sessionId: SessionIdSchema.optional(), // SecurityBlueprintModal doesn't send one

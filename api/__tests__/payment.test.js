@@ -1,4 +1,8 @@
 const { createMocks } = require('node-mocks-http');
+const mockStripeSessionCreate = jest.fn(async () => ({
+  url: 'https://checkout.stripe.com/test',
+  id: 'cs_test_123'
+}));
 
 // Mock Supabase
 jest.mock('@supabase/supabase-js', () => ({
@@ -14,10 +18,7 @@ jest.mock('@supabase/supabase-js', () => ({
 jest.mock('stripe', () => () => ({
   checkout: {
     sessions: {
-      create: async () => ({
-        url: 'https://checkout.stripe.com/test',
-        id: 'cs_test_123'
-      })
+      create: (...args) => mockStripeSessionCreate(...args)
     }
   },
   webhooks: {
@@ -56,6 +57,45 @@ describe('create-checkout', () => {
     expect(res._getStatusCode()).toBe(200);
     const data = JSON.parse(res._getData());
     expect(data.url).toContain('checkout.stripe.com');
+  });
+
+  test('stores cost and security findings separately for bundle delivery', async () => {
+    process.env.STRIPE_SECRET_KEY = 'sk_test_fake';
+    mockStripeSessionCreate.mockClear();
+
+    const handler = require('../create-checkout');
+    const { req, res } = createMocks({
+      method: 'POST',
+      headers: { origin: 'https://www.kloudaudit.eu' },
+      body: {
+        productType: 'bundle',
+        email: 'bundle@test.com',
+        currency: 'usd',
+        currencyAmount: 1,
+        provider: 'GCP',
+        securityProvider: 'AWS',
+        monthlyBill: 5000,
+        companyName: 'Acme Inc',
+        savingsMin: 500,
+        savingsMax: 1200,
+        flaggedIssues: [{ id: 'idle_compute', label: 'Idle compute instances' }],
+        securityIssues: [{ id: 'mfa_all', label: 'MFA not enforced' }],
+      }
+    });
+
+    await handler(req, res);
+
+    expect(res._getStatusCode()).toBe(200);
+    const stripeParams = mockStripeSessionCreate.mock.calls[0][0];
+    expect(stripeParams.line_items[0].price_data.unit_amount).toBeGreaterThan(1);
+    expect(stripeParams.metadata).toMatchObject({
+      provider: 'GCP',
+      securityProvider: 'AWS',
+      costIssueIds: 'idle_compute',
+      costIssueLabels: 'Idle compute instances',
+      securityIssueIds: 'mfa_all',
+      securityIssueLabels: 'MFA not enforced',
+    });
   });
 
   test('rejects missing required fields', async () => {
