@@ -1,10 +1,10 @@
 {
   "name": "cloud-cost-audit",
   "version": "2.0.0",
-  "engines": {
-    "node": "24.x"
-  },
   "private": true,
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build && node scripts/prerender.js",
@@ -26,28 +26,28 @@
     "brace-expansion": "^5.0.8"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.39.0",
-    "@sentry/node": "^10.68.0",
-    "@sentry/react": "^10.69.0",
-    "@supabase/supabase-js": "^2.110.8",
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@sentry/node": "^11.23.0",
+    "@sentry/react": "^11.23.0",
+    "@supabase/supabase-js": "^2.120.0",
     "@vercel/analytics": "^2.0.1",
-    "@vercel/speed-insights": "^2.0.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "resend": "^6.16.0",
-    "stripe": "^14.21.0",
-    "zod": "^3.23.8"
+    "@vercel/speed-insights": "^2.1.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "resend": "^6.42.0",
+    "stripe": "^23.2.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@jest/globals": "^30.4.1",
-    "@vitejs/plugin-react": "^6.0.3",
+    "@jest/globals": "^30.5.2",
+    "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^10.7.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.3",
-    "globals": "^17.7.0",
-    "jest": "^30.4.2",
-    "node-mocks-http": "^1.17.2",
-    "vite": "^8.1.4"
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0",
+    "jest": "^30.5.2",
+    "node-mocks-http": "^1.18.1",
+    "vite": "^8.4.1"
   }
 }

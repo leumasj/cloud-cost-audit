@@ -1,6 +1,12 @@
 // api/__tests__/process-pending.test.js
 'use strict';
 
+jest.mock('@anthropic-ai/sdk', () => class MockAnthropic {
+  constructor() {
+    this.messages = { create: jest.fn() };
+  }
+});
+
 const {
   buildBlueprintEmail,
   buildBundleAuditMetadata,
