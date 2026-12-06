@@ -1,8 +1,9 @@
 // src/SEOPages.jsx
-// 50 programmatic SEO landing pages — each targets a specific search query
-// These pages are indexed by Google and drive zero-cost organic traffic
+// Search-focused landing pages rendered by React and pre-rendered at build time.
 
 import { useEffect, useState } from "react";
+
+export const SEO_BASE_URL = "https://www.kloudaudit.eu";
 
 export const SEO_PAGES = [
   // AWS specific
@@ -75,12 +76,21 @@ export const SEO_PAGES = [
   { slug: "startup-cloud-costs", provider: "Multi-cloud", keyword: "startup cloud costs too high", title: "Why Your Startup's Cloud Bill Is Too High (And the Fix)", issue: null, saving: "20–45%" },
 ];
 
+export function getSEODescription(page) {
+  const savings = page.saving
+    ? ` Typical savings: ${page.saving} of affected ${page.provider} spend.`
+    : "";
+  const offer = page.type === "security"
+    ? " Free interactive security checklist, no cloud access required."
+    : " Free guided audit, no cloud access required.";
+  return `${page.title}.${savings}${offer}`;
+}
+
 // ── SEO Head injector — sets real <title>, <meta>, canonical, JSON-LD ──────
 function useSEOHead(page) {
   useEffect(() => {
-    const BASE = "https://kloudaudit.eu";
-    const canonicalUrl = `${BASE}/${page.slug}/`;
-    const description = `${page.title}. Typical savings: ${page.saving} of affected ${page.provider} spend. Free 15-minute audit at KloudAudit.eu — no cloud access required.`;
+    const canonicalUrl = `${SEO_BASE_URL}/${page.slug}/`;
+    const description = getSEODescription(page);
 
     // ── <title> ────────────────────────────────────────────────────────────
     document.title = `${page.title} | KloudAudit`;
@@ -109,14 +119,14 @@ function useSEOHead(page) {
     setMeta("property", "og:url", canonicalUrl);
     setMeta("property", "og:title", `${page.title} | KloudAudit`);
     setMeta("property", "og:description", description);
-    setMeta("property", "og:image", `${BASE}/android-chrome-512x512.png`);
+    setMeta("property", "og:image", `${SEO_BASE_URL}/android-chrome-512x512.png`);
     setMeta("property", "og:site_name", "KloudAudit");
 
     // Twitter
     setMeta("name", "twitter:card", "summary_large_image");
     setMeta("name", "twitter:title", `${page.title} | KloudAudit`);
     setMeta("name", "twitter:description", description);
-    setMeta("name", "twitter:image", `${BASE}/android-chrome-512x512.png`);
+    setMeta("name", "twitter:image", `${SEO_BASE_URL}/android-chrome-512x512.png`);
 
     // Canonical
     setLink("canonical", canonicalUrl);
@@ -135,21 +145,21 @@ function useSEOHead(page) {
         "name": "Samuel Ayodele Adomeh",
         "url": "https://www.linkedin.com/in/samuel-ayodele-adomeh",
         "jobTitle": "Senior DevOps Engineer",
-        "worksFor": { "@type": "Organization", "name": "KloudAudit", "url": BASE }
+        "worksFor": { "@type": "Organization", "name": "KloudAudit", "url": SEO_BASE_URL }
       },
       "publisher": {
         "@type": "Organization",
         "name": "KloudAudit",
-        "url": BASE,
-        "logo": { "@type": "ImageObject", "url": `${BASE}/android-chrome-192x192.png` }
+        "url": SEO_BASE_URL,
+        "logo": { "@type": "ImageObject", "url": `${SEO_BASE_URL}/android-chrome-192x192.png` }
       },
       "about": { "@type": "Thing", "name": `${page.provider} cloud cost optimisation` },
       "keywords": `${page.keyword}, cloud cost optimisation, ${page.provider} costs, FinOps, DevOps`,
       "breadcrumb": {
         "@type": "BreadcrumbList",
         "itemListElement": [
-          { "@type": "ListItem", "position": 1, "name": "KloudAudit", "item": BASE },
-          { "@type": "ListItem", "position": 2, "name": page.provider, "item": `${BASE}/#${page.provider.toLowerCase()}` },
+          { "@type": "ListItem", "position": 1, "name": "KloudAudit", "item": SEO_BASE_URL },
+          { "@type": "ListItem", "position": 2, "name": page.provider, "item": `${SEO_BASE_URL}/#${page.provider.toLowerCase()}` },
           { "@type": "ListItem", "position": 3, "name": page.title, "item": canonicalUrl }
         ]
       }
@@ -169,7 +179,7 @@ function useSEOHead(page) {
     return () => {
       document.title = "KloudAudit — Find What Your Cloud Bill Is Hiding";
       setMeta("name", "description", "A structured 15-minute audit that uncovers real savings in your AWS, GCP, or Azure spend. No agents. No access required.");
-      setLink("canonical", `${BASE}/`);
+      setLink("canonical", `${SEO_BASE_URL}/`);
       const s = document.querySelector('script[data-seo="kloudaudit-page"]');
       if (s) s.remove();
       if (window.location.pathname !== "/") {
@@ -283,8 +293,8 @@ export default function SEOPage({ page, onStartAudit, currency }) {
     <div style={{ maxWidth: "860px", margin: "0 auto", padding: "88px 24px 80px", position: "relative", zIndex: 1 }}>
 
       {/* Breadcrumb — visible to Google */}
-      <nav aria-label="breadcrumb" style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "32px", fontSize: "13px", color: "var(--text-muted)" }}>
-        <a href="https://kloudaudit.eu/" onClick={e => { e.preventDefault(); onStartAudit(); }} style={{ color: "var(--green)", textDecoration: "none" }}>KloudAudit</a>
+      <nav className="seo-breadcrumb" aria-label="breadcrumb" style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "32px", fontSize: "13px", color: "var(--text-muted)" }}>
+        <a href={`${SEO_BASE_URL}/`} onClick={e => { e.preventDefault(); onStartAudit(); }} style={{ color: "var(--green)", textDecoration: "none" }}>KloudAudit</a>
         <span aria-hidden="true">›</span>
         <span style={{ color: providerColor }}>{page.provider}</span>
         <span aria-hidden="true">›</span>
@@ -300,7 +310,11 @@ export default function SEOPage({ page, onStartAudit, currency }) {
           {page.title}
         </h1>
         <p style={{ fontSize: "17px", color: "var(--text-muted)", lineHeight: 1.7, maxWidth: "620px" }}>
-          This guide covers how to identify, diagnose, and fix this specific {page.provider} cost issue. Typical savings: <strong style={{ color: "var(--green)" }}>{page.saving}</strong> of the affected spend.
+          {page.saving
+            ? <>This guide covers how to identify, diagnose, and fix this specific {page.provider} cost issue. Typical savings: <strong style={{ color: "var(--green)" }}>{page.saving}</strong> of the affected spend.</>
+            : page.type === "security"
+            ? `This checklist outlines practical security checks for ${page.provider} environments without requiring account access.`
+            : `This guide covers practical steps for understanding ${page.provider} cloud costs and deciding what to investigate.`}
         </p>
       </div>
 
@@ -456,7 +470,7 @@ export default function SEOPage({ page, onStartAudit, currency }) {
           {SEO_PAGES.filter(p => p.slug !== page.slug && p.provider === page.provider).slice(0, 5).map(related => (
             <a
               key={related.slug}
-              href={`https://kloudaudit.eu/${related.slug}/`}
+              href={`${SEO_BASE_URL}/${related.slug}/`}
               onClick={e => { e.preventDefault(); window.dispatchEvent(new CustomEvent('navigateSEO', { detail: related })); }}
               style={{ fontSize: "13px", color: "var(--green)", background: "var(--green-dim)", border: "1px solid var(--green-border)", borderRadius: "8px", padding: "6px 14px", cursor: "pointer", fontFamily: "inherit", textDecoration: "none", transition: "all 0.15s" }}>
               {related.title.substring(0, 48)}{related.title.length > 48 ? "…" : ""}

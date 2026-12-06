@@ -59,6 +59,7 @@ const SEO_PAGES = [
   { slug: "azure-storage-tiers",              provider: "Azure",       title: "Azure Blob Storage Tiers Move Cold Data and Save Immediately",          saving: "30-60%",  keyword: "Azure blob storage tier optimization" },
   { slug: "azure-cost-management-setup",      provider: "Azure",       title: "Azure Cost Management Budgets Alerts and Reports Setup",                saving: "5-20%",   keyword: "Azure cost management setup guide" },
   // Multi-cloud (10)
+  { slug: "cloud-cost-audit-guide",            provider: "Multi-Cloud", title: "How to Audit Your Cloud Costs: A DevOps Engineer's Guide",        saving: "20-45%",  keyword: "how to audit cloud costs" },
   { slug: "cloud-finops-guide",               provider: "Multi-Cloud", title: "The DevOps Teams FinOps Guide Cut Cloud Costs Without Slowing Down",    saving: "20-45%",  keyword: "Cloud FinOps guide teams" },
   { slug: "multi-cloud-cost-comparison",      provider: "Multi-Cloud", title: "AWS vs GCP vs Azure Cost Comparison for Common Workloads",              saving: "10-30%",  keyword: "AWS GCP Azure cost comparison" },
   { slug: "cloud-cost-tagging-strategy",      provider: "Multi-Cloud", title: "Cloud Cost Tagging Strategy Allocate Costs to Teams and Projects",      saving: "5-20%",   keyword: "Cloud cost tagging best practices" },
@@ -299,4 +300,4 @@ fs.writeFileSync(path.join(DIST, 'index.html'), homepageHtml);
 console.log('✅ Homepage canonical fixed');
 console.log(`✅ Pre-rendered ${generated} SEO pages to dist/`);
 console.log(`   Google will now read static HTML with correct meta tags for each page.`);
-console.log(`   No more "redirect" or "canonical" indexing issues.`);
+console.log(`   Google still decides which pages to index; redirect and canonical exclusions may be intentional.`);

@@ -609,6 +609,7 @@ const globalCss = `
   .app { background: var(--bg) !important; color: var(--text) !important; }
   .app > div[style*="z-index: 0"] { display: none !important; }
   .app nav { background: rgba(255,255,255,.94) !important; border-bottom: 1px solid var(--border) !important; box-shadow: 0 1px 3px rgba(15,23,42,.04); }
+  .app nav.seo-breadcrumb { background: transparent !important; border: 0 !important; box-shadow: none !important; }
   .app nav > div { max-width: 1320px; margin-left: auto; margin-right: auto; }
   .app main { max-width: 1280px !important; }
   .display { font-family: var(--display) !important; }
