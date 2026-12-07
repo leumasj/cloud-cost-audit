@@ -5,8 +5,6 @@
 'use strict';
 
 // ── CONSTANTS ─────────────────────────────────────────────────────────────────
-const MAX_POSSIBLE_ISSUES = 23; // Total checks across all sections (from AUDIT_SECTIONS)
-
 // Impact weights for score calculation
 const IMPACT_WEIGHTS = {
   'Critical': 10,
@@ -14,6 +12,85 @@ const IMPACT_WEIGHTS = {
   'Medium': 4,
   'Low': 2,
 };
+
+const TOTAL_CHECKS_BY_AUDIT_TYPE = {
+  cost: 18,
+  security: 16,
+  ai: 12,
+  coding_tools: 10,
+};
+const MAX_POSSIBLE_ISSUES = TOTAL_CHECKS_BY_AUDIT_TYPE.cost;
+
+const SAVINGS_RANGES_BY_ISSUE = {
+  rightsizing: [15, 40],
+  reserved: [20, 45],
+  spot: [60, 80],
+  old_gen: [5, 15],
+  stopped: [2, 8],
+  s3_tier: [30, 60],
+  unattached_volumes: [5, 20],
+  snapshots: [5, 15],
+  data_transfer: [10, 35],
+  nat_gateway: [10, 30],
+  unused_ips: [1, 5],
+  lb_unused: [3, 10],
+  rds_idle: [40, 70],
+  rds_size: [20, 40],
+  cache_missing: [15, 30],
+  no_budgets: [5, 20],
+  unused_services: [3, 15],
+  dev_prod_parity: [30, 50],
+  ai_model_routing: [30, 60],
+  ai_legacy_models: [20, 50],
+  ai_model_tier: [15, 40],
+  ai_no_caching: [20, 50],
+  ai_no_prompt_cache: [10, 35],
+  ai_no_spend_cap: [10, 40],
+  ai_no_token_limits: [5, 20],
+  ai_no_cost_alerts: [5, 20],
+  ai_dev_hits_prod_api: [10, 30],
+  ai_no_batch: [30, 50],
+  ai_no_attribution: [5, 15],
+  ai_no_monitoring: [5, 15],
+  ct_multi_tool_overlap: [15, 35],
+  ct_shadow_procurement: [5, 15],
+  ct_no_usage_tracking: [10, 25],
+  ct_offboarded_seats: [5, 20],
+  ct_wrong_tier: [10, 25],
+  ct_no_downgrade_review: [5, 20],
+  ct_enterprise_overkill: [5, 15],
+  ct_annual_no_pilot: [3, 10],
+  ct_no_renewal_tracking: [3, 12],
+  ct_no_attribution: [3, 10],
+};
+
+function calculateSavedAuditScore({ flaggedIds = [], monthlyBill = 0, auditType = 'cost' }) {
+  let rawMin = 0;
+  let rawMax = 0;
+  for (const id of flaggedIds) {
+    const range = SAVINGS_RANGES_BY_ISSUE[id];
+    if (!range) continue;
+    rawMin += monthlyBill * range[0] / 100;
+    rawMax += monthlyBill * range[1] / 100;
+  }
+  const savingsMin = Math.min(Math.round(rawMin), Math.round(monthlyBill * 0.70));
+  const savingsMax = Math.min(Math.round(rawMax), Math.round(monthlyBill * 0.85));
+  const totalChecks = TOTAL_CHECKS_BY_AUDIT_TYPE[auditType] || TOTAL_CHECKS_BY_AUDIT_TYPE.cost;
+  const issuePenalty = Math.min(flaggedIds.length / totalChecks, 1) * 30;
+  const savingsPercent = monthlyBill > 0
+    ? ((savingsMin + savingsMax) / 2 / monthlyBill) * 100
+    : 0;
+  const savingsPenalty = Math.min(savingsPercent / 50, 1) * 70;
+  const wasteScore = Math.max(0, Math.min(100, Math.round(100 - issuePenalty - savingsPenalty)));
+
+  return {
+    wasteScore,
+    letterGrade: getLetterGrade(wasteScore),
+    wastePercentage: monthlyBill > 0 ? Math.round((savingsMin / monthlyBill) * 100) : 0,
+    savingsMin,
+    savingsMax,
+  };
+}
 
 // ── CALCULATE WASTE SCORE ─────────────────────────────────────────────────────
 /**
@@ -26,12 +103,13 @@ const IMPACT_WEIGHTS = {
  * @param {Array<object>} allChecks - All available checks with impact levels (from AUDIT_SECTIONS)
  * @returns {number} Score from 0-100
  */
-function calculateWasteScore(flaggedIds = [], monthlyBill = 0, savingsMin = 0, allChecks = []) {
+function calculateWasteScore(flaggedIds = [], monthlyBill = 0, savingsMin = 0, allChecks = [], auditType = 'cost') {
   // Start with perfect score
   let score = 100;
   
   // ── PENALTY 1: Number of issues found ──
-  const issueCountPenalty = (flaggedIds.length / MAX_POSSIBLE_ISSUES) * 30;
+  const totalChecks = allChecks.length || TOTAL_CHECKS_BY_AUDIT_TYPE[auditType] || MAX_POSSIBLE_ISSUES;
+  const issueCountPenalty = (flaggedIds.length / totalChecks) * 30;
   score -= issueCountPenalty;
   
   // ── PENALTY 2: Impact severity of issues ──
@@ -114,9 +192,10 @@ function calculateScores(auditData) {
     savingsMin = 0,
     savingsMax = 0,
     allChecks = [],
+    auditType = 'cost',
   } = auditData;
   
-  const wasteScore = calculateWasteScore(flaggedIds, monthlyBill, savingsMin, allChecks);
+  const wasteScore = calculateWasteScore(flaggedIds, monthlyBill, savingsMin, allChecks, auditType);
   const letterGrade = getLetterGrade(wasteScore);
   const gradeColor = getGradeColor(letterGrade);
   const scoreColor = getScoreColor(wasteScore);
@@ -137,7 +216,7 @@ function calculateScores(auditData) {
     scoreColor,
     wastePercentage,
     flaggedCount: flaggedIds.length,
-    totalChecks: allChecks.length || MAX_POSSIBLE_ISSUES,
+    totalChecks: allChecks.length || TOTAL_CHECKS_BY_AUDIT_TYPE[auditType] || MAX_POSSIBLE_ISSUES,
     annualSavingsMin,
     annualSavingsMax,
     monthlyBill,
@@ -203,6 +282,7 @@ module.exports = {
   getGradeColor,
   getScoreColor,
   calculateScores,
+  calculateSavedAuditScore,
   getPerformanceMessage,
   compareScores,
   

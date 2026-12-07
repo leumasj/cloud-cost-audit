@@ -143,6 +143,8 @@ describe('create-checkout', () => {
 describe('webhook', () => {
   test('returns 200 on valid Stripe event', async () => {
     process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_fake';
+    process.env.SUPABASE_URL = 'https://example.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test-key';
 
     const handler = require('../webhook');
     const { req, res } = createMocks({

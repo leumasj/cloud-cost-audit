@@ -7,15 +7,8 @@
 //
 // This data is KloudAudit's unique moat — no competitor has it.
 
-const { createClient } = require('@supabase/supabase-js');
+const { createServiceRoleClient } = require('./lib/_supabase');
 const sentry = require('./lib/_sentry');
-
-// Service role used here — server-side only, never exposed to browser
-// Needed to SELECT from audits table for benchmark aggregation
-const supabase = createClient(
-  process.env.SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY
-);
 
 module.exports = async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -29,6 +22,8 @@ module.exports = async function handler(req, res) {
   const { provider, issue } = req.query;
 
   try {
+    const supabase = createServiceRoleClient();
+
     // Build query — filter by provider if specified
     let query = supabase
       .from('audits')

@@ -54,6 +54,8 @@ function makeEvent(type, dataOverrides = {}) {
 
 beforeEach(() => {
   jest.resetModules();
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test-key';
 
   mockVerify           = jest.fn();
   mockSend              = jest.fn().mockResolvedValue({ data: { id: 'sent_id' } });
@@ -167,13 +169,13 @@ test('does not let an admin-alert send failure break the webhook response', asyn
   expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ received: true, matched: true, status: 'bounced' }));
 });
 
-test('returns matched:false when no delivery_queue row has that resend_email_id', async () => {
+test('asks Resend to retry when no delivery_queue row has that resend_email_id', async () => {
   mockVerify.mockReturnValue(makeEvent('email.delivered'));
   mockSelect.mockResolvedValue({ data: [], error: null });
   const handler = loadHandler();
   const res = makeRes();
   await handler(makeReq(), res);
-  expect(res.status).toHaveBeenCalledWith(200);
+  expect(res.status).toHaveBeenCalledWith(503);
   expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ received: true, matched: false }));
   expect(mockSend).not.toHaveBeenCalled();
 });
@@ -188,13 +190,13 @@ test('acknowledges with 200 and error:no_email_id when the payload has no email_
   expect(mockUpdate).not.toHaveBeenCalled();
 });
 
-test('returns 200 with error:update_failed on a DB error — does not throw', async () => {
+test('returns a retryable failure when a DB error prevents recording delivery status', async () => {
   mockVerify.mockReturnValue(makeEvent('email.delivered'));
   mockSelect.mockResolvedValue({ data: null, error: { message: 'connection timeout' } });
   const handler = loadHandler();
   const res = makeRes();
   await handler(makeReq(), res);
-  expect(res.status).toHaveBeenCalledWith(200);
+  expect(res.status).toHaveBeenCalledWith(500);
   expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ received: true, error: 'update_failed' }));
   expect(mockCaptureException).toHaveBeenCalled();
 });

@@ -15,7 +15,7 @@
 // bounce/complaint.
 
 const { Resend } = require('resend');
-const { createClient } = require('@supabase/supabase-js');
+const { createServiceRoleClient } = require('./lib/_supabase');
 const sentry = require('./lib/_sentry');
 const logger = require('./lib/_logger');
 const log = (level, event, data = {}) => logger[level](event, { service: 'resend-webhook', ...data });
@@ -43,13 +43,16 @@ async function getRawBody(req) {
 }
 
 module.exports = async function handler(req, res) {
-  const supabaseAdmin = createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY
-  );
-
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  let supabaseAdmin;
+  try {
+    supabaseAdmin = createServiceRoleClient();
+  } catch (err) {
+    log('error', 'resend_webhook.supabase_unavailable', { error: err.message });
+    return res.status(503).json({ error: 'Webhook storage is not configured' });
   }
 
   const rawBody = await getRawBody(req);
@@ -99,7 +102,7 @@ module.exports = async function handler(req, res) {
 
     if (!rows || rows.length === 0) {
       log('warn', 'resend_webhook.no_matching_row', { eventType: event.type, emailId });
-      return res.status(200).json({ received: true, matched: false });
+      return res.status(503).json({ received: true, matched: false, retryable: true });
     }
 
     const job = rows[0];
@@ -127,6 +130,6 @@ module.exports = async function handler(req, res) {
   } catch (err) {
     log('error', 'resend_webhook.update_failed', { error: err.message, eventType: event.type, emailId });
     sentry.captureException(err, { context: 'resend-webhook-update' });
-    return res.status(200).json({ received: true, error: 'update_failed' });
+    return res.status(500).json({ received: true, error: 'update_failed' });
   }
 };

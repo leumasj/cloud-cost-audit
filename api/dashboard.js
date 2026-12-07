@@ -9,7 +9,16 @@
 // Falls back to CRON_SECRET if DASHBOARD_SECRET isn't set, so this keeps
 // working until you configure a dedicated one.
 
-const { createClient } = require('@supabase/supabase-js');
+const { createServiceRoleClient } = require('./lib/_supabase');
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 const BLUEPRINT_PRODUCT_TYPES = [
   'blueprint',
@@ -32,7 +41,7 @@ function maskEmail(email) {
   if (!email) return '—';
   const at = email.indexOf('@');
   if (at < 0) return '***';
-  return `${email.slice(0, 3)}***@${email.slice(at + 1)}`;
+  return escapeHtml(`${email.slice(0, 3)}***@${email.slice(at + 1)}`);
 }
 
 module.exports = async function handler(req, res) {
@@ -53,14 +62,8 @@ module.exports = async function handler(req, res) {
     `);
   }
 
-  // Create Supabase client INSIDE the handler function
-  // This prevents early connection attempts blocked by Vercel
-  const supabaseAdmin = createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY
-  );
-
   try {
+    const supabaseAdmin = createServiceRoleClient();
     const now      = new Date();
     const day7ago  = new Date(now - 7  * 86400000).toISOString();
 
@@ -82,7 +85,9 @@ module.exports = async function handler(req, res) {
     ] = await Promise.all([
       supabaseAdmin.from('audits').select('*', { count: 'exact', head: true }),
       supabaseAdmin.from('audits').select('*', { count: 'exact', head: true }).gte('created_at', day7ago),
-      supabaseAdmin.from('subscribers').select('*', { count: 'exact', head: true }).eq('unsubscribed', false),
+      supabaseAdmin.from('subscribers').select('*', { count: 'exact', head: true })
+        .eq('source', 'newsletter')
+        .eq('unsubscribed', false),
       countBlueprintOrders(supabaseAdmin),
       supabaseAdmin.from('audits').select('provider').then(({ data }) => {
         const counts = {};
@@ -214,7 +219,7 @@ module.exports = async function handler(req, res) {
     <div class="card">
       <div class="card-label">Email Subscribers</div>
       <div class="card-value blue">${totalSubscribers || 0}</div>
-      <div class="card-sub">Active re-audit reminders</div>
+      <div class="card-sub">Explicit newsletter opt-ins only</div>
     </div>
     <div class="card">
       <div class="card-label">Cache Hits</div>
@@ -237,7 +242,7 @@ module.exports = async function handler(req, res) {
         <tbody>
           ${(providerBreakdown || []).map(([p, c]) => `
             <tr>
-              <td>${p}</td>
+              <td>${escapeHtml(p)}</td>
               <td>${c}</td>
               <td><div style="height:6px;background:rgba(255,255,255,0.06);border-radius:3px;width:120px;overflow:hidden"><div style="height:100%;width:${Math.round((c/(totalAudits||1))*100)}%;background:#00ffb4;border-radius:3px"></div></div></td>
             </tr>
@@ -280,9 +285,9 @@ module.exports = async function handler(req, res) {
           <tr>
             <td style="font-size:11px">${new Date(j.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
             <td style="font-family:monospace;font-size:11px">${maskEmail(j.email)}</td>
-            <td><span class="badge badge-gray">${j.product_type}</span></td>
-            <td style="color:${j.attempts >= 3 ? '#f87171' : '#fbbf24'}">${j.attempts}/${3}</td>
-            <td style="font-size:11px;color:#f87171;max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${j.error_message || '—'}</td>
+            <td><span class="badge badge-gray">${escapeHtml(j.product_type)}</span></td>
+            <td style="color:${j.attempts >= 3 ? '#f87171' : '#fbbf24'}">${Number(j.attempts) || 0}/3</td>
+            <td style="font-size:11px;color:#f87171;max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(j.error_message || '—')}</td>
           </tr>
         `).join('')}
       </tbody>
@@ -298,8 +303,8 @@ module.exports = async function handler(req, res) {
           <tr>
             <td style="font-size:11px">${new Date(j.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
             <td style="font-family:monospace;font-size:11px">${maskEmail(j.email)}</td>
-            <td><span class="badge badge-gray">${j.product_type}</span></td>
-            <td style="color:#fbbf24">${j.attempts}</td>
+            <td><span class="badge badge-gray">${escapeHtml(j.product_type)}</span></td>
+            <td style="color:#fbbf24">${Number(j.attempts) || 0}</td>
           </tr>
         `).join('')}
       </tbody>
@@ -315,8 +320,8 @@ module.exports = async function handler(req, res) {
           <tr>
             <td style="font-size:11px">${new Date(j.delivered_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
             <td style="font-family:monospace;font-size:11px">${maskEmail(j.email)}</td>
-            <td><span class="badge badge-gray">${j.product_type}</span></td>
-            <td><span class="badge ${j.actual_delivery_status === 'delayed' ? 'badge-gray' : 'badge-red'}">${j.actual_delivery_status}</span></td>
+            <td><span class="badge badge-gray">${escapeHtml(j.product_type)}</span></td>
+            <td><span class="badge ${j.actual_delivery_status === 'delayed' ? 'badge-gray' : 'badge-red'}">${escapeHtml(j.actual_delivery_status)}</span></td>
           </tr>
         `).join('')}
       </tbody>
@@ -335,15 +340,15 @@ module.exports = async function handler(req, res) {
           <tr>
             <td>${new Date(a.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
             <td style="font-family:monospace;font-size:11px">${maskEmail(a.email)}</td>
-            <td>${a.provider || '—'}</td>
+            <td>${escapeHtml(a.provider || '—')}</td>
             <td>$${Number(a.monthly_bill || 0).toLocaleString()}</td>
             <td>
               <span style="color:${a.waste_score >= 70 ? '#4ade80' : a.waste_score >= 50 ? '#fbbf24' : '#f87171'};font-weight:700">
-                ${a.waste_score ? `${a.waste_score}/100` : '<span style="color:#475569;font-size:11px">incomplete</span>'}
+                ${a.waste_score ? `${Number(a.waste_score)}/100` : '<span style="color:#475569;font-size:11px">incomplete</span>'}
               </span>
             </td>
             <td style="color:#00ffb4">$${Number(a.savings_min || 0).toLocaleString()}–$${Number(a.savings_max || 0).toLocaleString()}</td>
-            <td><span class="badge ${a.audit_type === 'security' ? 'badge-red' : 'badge-blue'}">${a.audit_type || 'cost'}</span></td>
+            <td><span class="badge ${a.audit_type === 'security' ? 'badge-red' : 'badge-blue'}">${escapeHtml(a.audit_type || 'cost')}</span></td>
             <td>${a.blueprint_paid ? '<span class="badge badge-green">✓ Paid</span>' : '<span class="badge badge-gray">Free</span>'}</td>
           </tr>
         `).join('')}
@@ -358,8 +363,10 @@ module.exports = async function handler(req, res) {
 
   } catch (err) {
     console.error('Dashboard error:', err.message);
-    return res.status(500).send(`<html><body style="background:#07070f;color:#f87171;font-family:system-ui;padding:40px;">${err.message}</body></html>`);
+    return res.status(500).send(`<html><body style="background:#07070f;color:#f87171;font-family:system-ui;padding:40px;">${escapeHtml(err.message)}</body></html>`);
   }
 };
 
 module.exports.countBlueprintOrders = countBlueprintOrders;
+module.exports.escapeHtml = escapeHtml;
+module.exports.maskEmail = maskEmail;

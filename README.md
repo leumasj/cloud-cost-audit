@@ -1,6 +1,6 @@
-# KloudAudit — Free Cloud Cost & Security Audit
+# KloudAudit — Free Cloud Cost Self-Assessment
 
-**Find 20–45% cloud waste in 15 minutes. No AWS credentials. No procurement. No agents.**
+**Find potential cloud cost savings in a guided 10–15 minute self-assessment. No credentials, account access, or agents.**
 
 Live at **[kloudaudit.eu](https://www.kloudaudit.eu)**
 
@@ -8,7 +8,7 @@ Live at **[kloudaudit.eu](https://www.kloudaudit.eu)**
 
 ## What it does
 
-KloudAudit is a self-assessment SaaS for engineering teams. Engineers answer 18 structured questions about their AWS, GCP, Azure, or multi-cloud infrastructure and receive:
+KloudAudit leads with a self-assessment for engineering teams reviewing AWS, GCP, Azure, or multi-cloud costs. AI spend, security, and coding-tool audits remain available as secondary products. Engineers answer structured questions and receive:
 
 - **Waste Score** (0–100) with letter grade A+ through F
 - **Savings estimate** anchored to their actual monthly bill
@@ -29,6 +29,8 @@ Zero cloud credentials required at every step.
 | Cost Blueprint | $79 | DevOps / Infrastructure engineers |
 | Security Blueprint | $29 | Security engineers |
 | Bundle | $89 | Both blueprints |
+| AI Cost Blueprint | $79 | AI platform and application teams |
+| AI Coding Tools Blueprint | $14.99 | Engineering leaders managing AI coding seats |
 | CFO Team Report | $199 | CTOs / Finance teams |
 | 1:1 Session | $249 | Teams needing hands-on implementation |
 
@@ -39,14 +41,14 @@ Prices are geo-detected — PLN for Poland, USD default, GBP/EUR/CAD/AUD for oth
 ## Stack
 
 - **Frontend:** Vite + React — SPA with 8 steps, session persistence, URL hash routing
-- **Hosting:** Vercel serverless (12 functions)
-- **Payments:** Stripe Checkout — 5 product types, 6 currencies
+- **Hosting:** Vercel serverless (11 of 12 Hobby-tier functions)
+- **Payments:** Stripe Checkout — server-side prices, 6 allowlisted currencies, Stripe-verified purchase analytics
 - **AI:** Anthropic Claude Sonnet 4.6 — server-side only
-- **Email:** SendGrid — DKIM authenticated (em7391.kloudaudit.eu)
+- **Email:** Resend — delivery-status webhooks and admin alerts
 - **Database:** Supabase (Postgres) — RLS enabled
 - **Validation:** Zod schemas on all API inputs
-- **Error tracking:** Sentry
-- **Analytics:** GA4 with full funnel custom events
+- **Error tracking:** Sentry (browser telemetry is consent-gated)
+- **Analytics:** Optional GA4, Clarity, Vercel Analytics/Speed Insights, and Apollo, loaded only after opt-in; Stripe purchase events follow server-side confirmation
 - **Monitoring:** UptimeRobot — /api/health every 5 minutes
 
 ---
@@ -58,27 +60,32 @@ Frontend (React SPA)
     ↓ user completes audit
 api/audits.js          — save audit, score calculation, rate limiting (Supabase-backed)
     ↓ user pays
-api/create-checkout.js — Stripe session creation (5 product types, 6 currencies)
+api/create-checkout.js — Stripe session creation (8 product types, 6 currencies)
     ↓ payment webhook
 api/webhook.js         — verify signature, queue delivery job, return 200
-    ↓ cron fires
-api/process-pending.js — atomic claim, Claude AI generation, SendGrid delivery
+    ↓ external scheduler invokes the protected worker
+api/process-pending.js — atomic queue claim, Claude AI generation, Resend delivery
 ```
 
-### API Functions (12/12 Vercel Hobby limit)
+Vercel Hobby does not run the paid-delivery schedule in this repository. An external scheduler must invoke the worker endpoint with its configured authorization secret. `vercel.json` separately schedules the protected audit-retention cleanup daily at 03:00 UTC.
+
+Database changes are manual. Before deploying newsletter/retention code, run `20261207_newsletter_consent_fields.sql` and then `20261207_audit_retention_90_days.sql` from `supabase/migrations/` in the Supabase SQL Editor. The retention function removes only private, unpaid audits inactive for 90 days; paid, publicly shared, and delivery-linked audits are retained.
+
+### API Functions (11/12 Vercel Hobby limit)
 
 | Function | Method | Purpose |
 |---|---|---|
-| audits.js | POST | Save audit · share · leaderboard · scoring |
+| audits.js | GET/POST | Save audit · share · leaderboard · scoring · Stripe checkout status · protected retention cleanup |
 | public.js | GET | Public audit view + leaderboard |
 | webhook.js | POST | Stripe event handling |
 | process-pending.js | GET | Blueprint/CFO Report delivery cron |
 | create-checkout.js | POST | Stripe session creation |
 | ai-preview.js | POST | Rate-limited AI preview |
-| email.js | POST/GET | Free audit report email · 90-day re-audit reminders |
+| email.js | POST/GET | Requested free report email; legacy re-audit route is disabled |
 | get-benchmarks.js | GET | Aggregated audit statistics |
 | dashboard.js | GET | Admin analytics |
 | health.js | GET | Uptime check |
+| resend-webhook.js | POST | Verified email delivery status |
 
 ### Shared Library (api/lib/ — excluded from function count)
 
@@ -90,6 +97,7 @@ api/process-pending.js — atomic claim, Claude AI generation, SendGrid delivery
 | _validation.js | Zod schemas — all API inputs |
 | _scoring.js | Waste score, letter grade, savings cap |
 | _ratelimit.js | Supabase-backed per-IP rate limiting |
+| _supabase.js | Strict service-role Supabase client factory |
 
 ---
 
@@ -100,12 +108,14 @@ STRIPE_SECRET_KEY=
 STRIPE_WEBHOOK_SECRET=
 STRIPE_CFO_REPORT_PRICE_ID=          # price_1TcpMr4UtZkJQGHbFe7N2Elu (USD)
 ANTHROPIC_API_KEY=
-SENDGRID_API_KEY=
+RESEND_API_KEY=
+RESEND_WEBHOOK_SECRET=
 SUPABASE_URL=
 SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
-CRON_SECRET=
+CRON_SECRET=                           # protects process-pending and daily retention cleanup
 SENTRY_DSN=                           # optional — degrades gracefully
+VITE_SENTRY_DSN=                      # optional browser monitoring; loaded only after consent
 NEXT_PUBLIC_URL=https://www.kloudaudit.eu
 ```
 
@@ -120,7 +130,7 @@ npm install
 # Run locally
 npm run dev
 
-# Build + prerender 77 SEO pages
+# Build + prerender SEO pages
 npm run build
 
 # Run tests
@@ -133,33 +143,24 @@ npm test
 
 ```bash
 npm test
-# 13 tests across 2 suites — payment path, webhook handling
-# All mocked — no real Stripe or Supabase calls
+# Regression coverage includes checkout validation, Stripe confirmation,
+# queue claiming, audit scoring, opt-out preservation, and email webhooks.
+# All external services are mocked — no live Stripe or Supabase calls.
 ```
 
-Test a live checkout (no charge):
+Create a hosted checkout session (a charge occurs only if the customer completes checkout; use Stripe test-mode credentials for validation):
 ```bash
 curl -X POST https://www.kloudaudit.eu/api/create-checkout \
   -H "Content-Type: application/json" \
   -H "Origin: https://www.kloudaudit.eu" \
-  -d '{"productType":"blueprint","email":"test@test.com","currency":"usd","amount":7900,"provider":"AWS","flaggedCount":5}'
+  -d '{"productType":"blueprint","email":"test@test.com","currency":"usd","currencyAmount":7900,"provider":"AWS","monthlyBill":5000,"companyName":"Example","savingsMin":500,"savingsMax":1200,"flaggedIssues":[{"id":"rightsizing","label":"Idle or oversized instances"}]}'
 ```
 
 ---
 
 ## SEO
 
-77 pre-rendered static pages covering:
-- 15 AWS cost guides
-- 10 GCP cost guides  
-- 10 Azure cost guides
-- 5 multi-cloud guides
-- 10 security guides
-- 20 problem-specific pages (engineer search intent — CLI commands)
-- 4 comparison pages (vs AWS Cost Explorer, CloudHealth, Infracost)
-- 3 blog posts
-
-All pages have TechArticle JSON-LD schema, canonical tags, and optimised meta descriptions. Homepage has FAQPage and HowTo schema.
+The build prerenders 93 static SEO pages with canonical tags and structured data. The page inventory and schema generation live in `src/SEOPages.jsx` and `scripts/prerender.js`.
 
 ---
 

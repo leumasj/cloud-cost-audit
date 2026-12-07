@@ -1,44 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
   <head>
-
-      
-      <!-- Google Analytics — deferred to avoid blocking LCP -->
-<script>
-  window.addEventListener('load', function() {
-    setTimeout(function() {
-      var s = document.createElement('script');
-      s.src = 'https://www.googletagmanager.com/gtag/js?id=G-BRXYEY5FPP';
-      s.async = true;
-      document.head.appendChild(s);
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'G-BRXYEY5FPP', { 'send_page_view': true });
-    }, 3000);
-  });
-</script>
-
-      <!-- Microsoft Clarity — deferred to avoid blocking LCP -->
-<script>
-  window.addEventListener('load', () => {
-    setTimeout(() => {
-      (function(c,l,a,r,i,t,y){
-          c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
-          t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
-          y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
-      })(window, document, "clarity", "script", "wirplym049");
-    }, 3000);
-  });
-</script>
-
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <!-- ── Google Fonts: preconnect first, then non-blocking load ── -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="dns-prefetch" href="https://ipapi.co">
     <link rel="dns-prefetch" href="https://fonts.googleapis.com">
     <link rel="preload" as="style"
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" />
@@ -60,21 +28,21 @@
     <meta name="msapplication-TileColor" content="#f3f6fa" />
 
     <!-- ── SEO meta ── -->
-    <title>KloudAudit — Free Cloud Cost & AI API Spend Audit</title>
-    <meta name="description" content="Review cloud and AI API spend with a free 10–15 minute guided self-assessment for AWS, GCP, Azure, OpenAI, Anthropic, Bedrock, and Vertex. No credentials or account access required." />
+    <title>KloudAudit — Free Cloud Cost Self-Assessment</title>
+    <meta name="description" content="Find cloud cost savings with a free 10–15 minute guided self-assessment for AWS, GCP, Azure, and multi-cloud environments. No credentials or account access required." />
     <meta name="robots" content="index, follow" />
 
     <!-- ── Open Graph ── -->
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://www.kloudaudit.eu/" />
-    <meta property="og:title" content="KloudAudit — Free Cloud Cost & AI API Spend Audit" />
-    <meta property="og:description" content="A free guided cloud cost and AI API spend self-assessment. Review estimated findings in 10–15 minutes—without credentials or account access." />
+    <meta property="og:title" content="KloudAudit — Free Cloud Cost Self-Assessment" />
+    <meta property="og:description" content="A free guided cloud cost self-assessment. Review estimated findings in 10–15 minutes—without credentials or account access." />
     <meta property="og:image" content="https://kloudaudit.eu/android-chrome-512x512.png" />
 
     <!-- ── Twitter Card ── -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="KloudAudit — Free Cloud Cost & AI API Spend Audit" />
-    <meta name="twitter:description" content="Free guided cloud cost and AI API spend self-assessment. No credentials or cloud account access required." />
+    <meta name="twitter:title" content="KloudAudit — Free Cloud Cost Self-Assessment" />
+    <meta name="twitter:description" content="Free guided cloud cost self-assessment. No credentials or cloud account access required." />
     <meta name="twitter:image" content="https://kloudaudit.eu/android-chrome-512x512.png" />
 
     <!-- ── Critical CSS: paint background before JS loads ── -->
@@ -104,14 +72,9 @@
         background-clip: text;
       }
     </style>
-    <!-- ── Apollo website tracker (non-blocking) ── -->
-    <script>function initApollo(){var n=Math.random().toString(36).substring(7),o=document.createElement("script");
-o.src="https://assets.apollo.io/micro/website-tracker/tracker.iife.js?nocache="+n,o.async=!0,o.defer=!0,
-o.onload=function(){window.trackingFunctions.onLoad({appId:"6a4f425ea0bd51001cb7b468"})},
-document.head.appendChild(o)}initApollo();</script>
   </head>
   <body>
-    <h1 class="seo-h1">KloudAudit — Free Guided Cloud Cost &amp; AI Spend Self-Assessment. No Account Access Required.</h1>
+    <h1 class="seo-h1">KloudAudit — Free Guided Cloud Cost Self-Assessment. No Account Access Required.</h1>
     <!-- LCP hero: browser paints this from HTML before JS loads. React removes it after mount. -->
     <div id="lcp-overlay" aria-hidden="true">
       <h1>Know your cloud spend.<br><span class="lcp-grad">Keep your account private.</span></h1>

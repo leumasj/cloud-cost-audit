@@ -14,7 +14,84 @@ const {
   getMinWordCount,
   renderReportMarkdown,
   validateBlueprintQuality,
+  claimDeliveryJob,
+  retireLegacyDeliveryJob,
+  retirePendingFollowUps,
 } = require('../process-pending');
+
+describe('delivery queue claiming', () => {
+  test('only reports a claim when the pending row was atomically updated', async () => {
+    const maybeSingle = jest.fn().mockResolvedValue({ data: { id: 'job-1' }, error: null });
+    const select = jest.fn().mockReturnValue({ maybeSingle });
+    const statusFilter = jest.fn().mockReturnValue({ select });
+    const idFilter = jest.fn().mockReturnValue({ eq: statusFilter });
+    const update = jest.fn().mockReturnValue({ eq: idFilter });
+    const supabase = { from: jest.fn().mockReturnValue({ update }) };
+
+    await expect(claimDeliveryJob(supabase, { id: 'job-1', attempts: 1 })).resolves.toBe(true);
+    expect(supabase.from).toHaveBeenCalledWith('delivery_queue');
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'processing',
+      attempts: 2,
+    }));
+    expect(idFilter).toHaveBeenCalledWith('id', 'job-1');
+    expect(statusFilter).toHaveBeenCalledWith('status', 'pending');
+    expect(select).toHaveBeenCalledWith('id');
+  });
+
+  test('skips a job already claimed by another worker', async () => {
+    const maybeSingle = jest.fn().mockResolvedValue({ data: null, error: null });
+    const select = jest.fn().mockReturnValue({ maybeSingle });
+    const statusFilter = jest.fn().mockReturnValue({ select });
+    const idFilter = jest.fn().mockReturnValue({ eq: statusFilter });
+    const update = jest.fn().mockReturnValue({ eq: idFilter });
+    const supabase = { from: jest.fn().mockReturnValue({ update }) };
+
+    await expect(claimDeliveryJob(supabase, { id: 'job-1', attempts: 0 })).resolves.toBe(false);
+  });
+
+  test('surfaces database errors while claiming jobs', async () => {
+    const maybeSingle = jest.fn().mockResolvedValue({ data: null, error: new Error('database unavailable') });
+    const select = jest.fn().mockReturnValue({ maybeSingle });
+    const statusFilter = jest.fn().mockReturnValue({ select });
+    const idFilter = jest.fn().mockReturnValue({ eq: statusFilter });
+    const update = jest.fn().mockReturnValue({ eq: idFilter });
+    const supabase = { from: jest.fn().mockReturnValue({ update }) };
+
+    await expect(claimDeliveryJob(supabase, { id: 'job-1', attempts: 0 }))
+      .rejects.toThrow('database unavailable');
+  });
+
+  test('retires legacy promotional delivery jobs instead of delivering them', async () => {
+    const filter = jest.fn().mockResolvedValue({ error: null });
+    const update = jest.fn().mockReturnValue({ eq: filter });
+    const supabase = { from: jest.fn().mockReturnValue({ update }) };
+
+    await retireLegacyDeliveryJob(supabase, 'legacy-job');
+
+    expect(supabase.from).toHaveBeenCalledWith('delivery_queue');
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed',
+      error_message: expect.stringContaining('separate consent'),
+    }));
+    expect(filter).toHaveBeenCalledWith('id', 'legacy-job');
+  });
+
+  test('retires pending post-purchase follow-ups and tolerates a missing legacy table', async () => {
+    const filter = jest.fn().mockResolvedValue({ error: { code: '42P01' } });
+    const update = jest.fn().mockReturnValue({ eq: filter });
+    const supabase = { from: jest.fn().mockReturnValue({ update }) };
+
+    await expect(retirePendingFollowUps(supabase)).resolves.toBeUndefined();
+
+    expect(supabase.from).toHaveBeenCalledWith('follow_up_queue');
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'failed',
+      error: expect.stringContaining('separate consent'),
+    }));
+    expect(filter).toHaveBeenCalledWith('status', 'pending');
+  });
+});
 
 describe('process-pending quality validation', () => {
   test('keeps cost and security findings and providers separate for bundle reports', () => {

@@ -59,6 +59,8 @@ function makeCheckoutEvent(sessionOverrides = {}) {
 
 beforeEach(() => {
   jest.resetModules();
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test-key';
 
   mockInsert           = jest.fn().mockResolvedValue({ error: null });
   // By default the idempotency pre-check SELECT finds no existing row
@@ -166,6 +168,23 @@ test('maps bundle type to "bundle" — not coerced to "blueprint"', async () => 
   expect(res.json).toHaveBeenCalledWith(
     expect.objectContaining({ productType: 'bundle' })
   );
+});
+
+test('acknowledges but does not queue unknown product types', async () => {
+  mockConstructEvent.mockReturnValue(makeCheckoutEvent({
+    metadata: { email: 'buyer@example.com', type: 'unexpected_product' },
+  }));
+  const handler = loadHandler();
+  const res = makeRes();
+
+  await handler(makeReq(), res);
+
+  expect(mockInsert).not.toHaveBeenCalled();
+  expect(res.status).toHaveBeenCalledWith(200);
+  expect(res.json).toHaveBeenCalledWith({
+    received: true,
+    skipped: 'unknown_product_type',
+  });
 });
 
 test('ignores subscription checkout events and does not queue them', async () => {

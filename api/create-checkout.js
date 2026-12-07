@@ -7,7 +7,7 @@
 const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
 const { PRODUCT_PRICES, MIN_AMOUNTS } = require('./lib/_config');
 const { checkRateLimit } = require('./lib/_ratelimit');
-const { CreateCheckoutSchema, validate } = require('./lib/_validation');
+const { CheckoutRequestSchema, CreateCheckoutSchema, validate } = require('./lib/_validation');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function isValidEmail(email) {
@@ -20,21 +20,10 @@ function isValidEmail(email) {
 function resolvePrice(productKey, stripeCurrency) {
   const table = PRODUCT_PRICES[productKey];
   const c = (stripeCurrency || 'usd').toLowerCase();
-  return Math.max(table[c] || table.usd, MIN_AMOUNTS[productKey] || 0);
-}
-
-// Maps Stripe currency code → recurring Price ID env var for subscription mode.
-function resolveSubscriptionPriceId(stripeCurrency) {
-  const c = (stripeCurrency || 'usd').toLowerCase();
-  const map = {
-    usd: process.env.STRIPE_SUBSCRIPTION_PRICE_ID_USD,
-    eur: process.env.STRIPE_SUBSCRIPTION_PRICE_ID_EUR,
-    gbp: process.env.STRIPE_SUBSCRIPTION_PRICE_ID_GBP,
-    pln: process.env.STRIPE_SUBSCRIPTION_PRICE_ID_PLN,
-    cad: process.env.STRIPE_SUBSCRIPTION_PRICE_ID_CAD,
-    aud: process.env.STRIPE_SUBSCRIPTION_PRICE_ID_AUD,
-  };
-  return map[c] || process.env.STRIPE_SUBSCRIPTION_PRICE_ID || null;
+  if (!Object.hasOwn(table, c)) {
+    throw new RangeError(`Unsupported currency "${c}" for ${productKey}`);
+  }
+  return Math.max(table[c], MIN_AMOUNTS[productKey] || 0);
 }
 
 module.exports = async function handler(req, res)  {
@@ -61,10 +50,19 @@ module.exports = async function handler(req, res)  {
   }
 
   try {
-    const { email, provider, monthlyBill, flaggedIssues, securityProvider, securityIssues, companyName, savingsMin, savingsMax, currency, productType, sessionId, stripeCurrency } = req.body;
+    const requestValidation = validate(req.body, CheckoutRequestSchema);
+    if (!requestValidation.success) {
+      return res.status(400).json({ error: requestValidation.error, details: requestValidation.details });
+    }
+
+    const {
+      email, provider, monthlyBill, flaggedIssues, securityProvider,
+      securityIssues, companyName, savingsMin, savingsMax, currency,
+      productType, sessionId, stripeCurrency,
+    } = requestValidation.data;
 
     // Validate product type up front — unknown types are rejected before reaching Stripe
-    const VALID_PRODUCT_TYPES = ['blueprint', 'security_blueprint', 'bundle', 'cfo_report', 'subscription', 'session', 'ai_blueprint', 'coding_tools_blueprint'];
+    const VALID_PRODUCT_TYPES = ['blueprint', 'security_blueprint', 'bundle', 'cfo_report', 'session', 'ai_blueprint', 'coding_tools_blueprint'];
     if (productType && !VALID_PRODUCT_TYPES.includes(productType)) {
       return res.status(400).json({ error: 'Invalid product type' });
     }
@@ -165,29 +163,6 @@ module.exports = async function handler(req, res)  {
       return res.status(200).json({ url: session.url, sessionId: session.id });
     }
 
-    // ── SUBSCRIPTION (recurring) ──────────────────────────────────────────────
-    if (productType === 'subscription') {
-      if (!isValidEmail(email)) return res.status(400).json({ error: 'A valid email address is required' });
-      const priceId = resolveSubscriptionPriceId(stripeCurrency || currency);
-      if (!priceId) {
-        return res.status(503).json({
-          error: 'Monthly plan not yet configured — contact admin@kloudaudit.eu',
-          code:  'subscription_not_configured',
-        });
-      }
-      const baseUrl = process.env.NEXT_PUBLIC_URL || 'https://kloudaudit.eu';
-      const session = await stripe.checkout.sessions.create({
-        line_items:         [{ price: priceId, quantity: 1 }],
-        mode:               'subscription',
-        customer_email:     email,
-        success_url:        `${baseUrl}?payment=sub_success&session_id={CHECKOUT_SESSION_ID}`,
-        cancel_url:         `${baseUrl}?payment=cancelled`,
-        subscription_data:  { metadata: { type: 'monthly_plan', provider: provider || 'AWS', sessionId: sessionId || '' } },
-        metadata:           { type: 'monthly_plan', provider: provider || 'AWS', sessionId: sessionId || '' },
-      });
-      return res.status(200).json({ url: session.url, sessionId: session.id });
-    }
-
     // ── AI COST BLUEPRINT (one-time, additive — mirrors the default blueprint case) ──
     if (productType === 'ai_blueprint') {
       if (!isValidEmail(email)) return res.status(400).json({ error: 'A valid email address is required' });
@@ -282,9 +257,18 @@ module.exports = async function handler(req, res)  {
     }
 
     // This is the only branch CreateCheckoutSchema was written for — the
-    // session/cfo_report/subscription/ai_blueprint branches above have their
+    // session/cfo_report/ai_blueprint branches above have their
     // own (looser) shapes and already returned before reaching here.
-    const validation = validate(req.body, CreateCheckoutSchema);
+    const validation = validate({
+      ...requestValidation.data,
+      monthlyBill: monthlyBill ?? 0,
+      companyName: companyName || 'Your Company',
+      savingsMin: savingsMin ?? 0,
+      savingsMax: savingsMax ?? 0,
+      flaggedIssues: flaggedIssues || [],
+      currency: currency || 'pln',
+      currencyAmount: 1,
+    }, CreateCheckoutSchema);
     if (!validation.success) {
       return res.status(400).json({ error: validation.error });
     }

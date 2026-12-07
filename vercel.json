@@ -1,4 +1,10 @@
 {
+  "crons": [
+    {
+      "path": "/api/audits?action=cleanup-retention",
+      "schedule": "0 3 * * *"
+    }
+  ],
   "routes": [
     {
       "src": "/api/(.*)",

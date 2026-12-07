@@ -21,13 +21,15 @@ const EmailSchema = z.union([
 ]).optional();
 
 // ── PROVIDER ──────────────────────────────────────────────────────────────────
-const ProviderSchema = z.enum(['AWS', 'GCP', 'Azure', 'Multi-cloud', 'Multi-Cloud'], {
-  errorMap: () => ({ message: 'Provider must be AWS, GCP, Azure, or Multi-cloud' })
+const ProviderSchema = z.enum([
+  'AWS', 'GCP', 'Azure', 'Multi-cloud', 'Multi-Cloud', 'AI APIs', 'AI Coding Tools',
+], {
+  error: 'Provider must be a supported cloud, AI API, or AI coding tools provider'
 });
 
 // ── AUDIT TYPE ────────────────────────────────────────────────────────────────
-const AuditTypeSchema = z.enum(['cost', 'security'], {
-  errorMap: () => ({ message: 'Audit type must be cost or security' })
+const AuditTypeSchema = z.enum(['cost', 'security', 'ai', 'coding_tools'], {
+  error: 'Audit type must be cost, security, ai, or coding_tools'
 }).default('cost');
 
 // ── SAVE AUDIT SCHEMA ─────────────────────────────────────────────────────────
@@ -50,7 +52,8 @@ const SaveAuditSchema = z.object({
   wasteScore: z.coerce.number()
     .min(0, 'Waste score cannot be negative')
     .max(100, 'Waste score cannot exceed 100')
-    .transform(v => Math.round(v)),
+    .transform(v => Math.round(v))
+    .optional(),
   savingsMin: z.coerce.number()
     .min(0, 'Savings min cannot be negative')
     .max(100000000, 'Savings min exceeds maximum')
@@ -60,6 +63,70 @@ const SaveAuditSchema = z.object({
     .max(100000000, 'Savings max exceeds maximum')
     .transform(v => Math.round(v)),
   auditType: AuditTypeSchema,
+}).superRefine((data, ctx) => {
+  if (data.savingsMin > data.savingsMax) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['savingsMin'],
+      message: 'Minimum savings cannot exceed maximum savings',
+    });
+  }
+});
+
+const SupportedCurrencySchema = z.string()
+  .transform(value => value.toLowerCase())
+  .pipe(z.enum(['usd', 'gbp', 'eur', 'cad', 'aud', 'pln']));
+
+const CheckoutRequestSchema = z.object({
+  email: z.string().email('Invalid email address').max(255),
+  productType: z.enum([
+    'blueprint',
+    'security_blueprint',
+    'bundle',
+    'cfo_report',
+    'session',
+    'ai_blueprint',
+    'coding_tools_blueprint',
+  ]).optional(),
+  provider: z.string().max(64).optional(),
+  securityProvider: z.string().max(64).optional(),
+  monthlyBill: z.coerce.number().min(0).max(100000000).optional(),
+  companyName: z.string().max(200).optional(),
+  savingsMin: z.coerce.number().min(0).max(100000000).optional(),
+  savingsMax: z.coerce.number().min(0).max(100000000).optional(),
+  flaggedIssues: z.array(z.object({
+    id: z.string().max(50),
+    label: z.string().max(200),
+  })).max(50).optional(),
+  securityIssues: z.array(z.object({
+    id: z.string().max(50),
+    label: z.string().max(200),
+  })).max(50).optional(),
+  currency: SupportedCurrencySchema.optional(),
+  stripeCurrency: SupportedCurrencySchema.optional(),
+  sessionId: SessionIdSchema.optional(),
+});
+
+const SaveSessionSchema = z.object({
+  sessionId: SessionIdSchema,
+  sessionData: z.object({
+    step: z.enum([
+      'intro',
+      'intake',
+      'questions',
+      'audit',
+      'email_gate',
+      'report',
+      'security_intro',
+      'security_report',
+    ]),
+    provider: ProviderSchema,
+    monthlyBill: z.coerce.number().min(0).max(100000000),
+    companyName: z.union([z.string().max(200), z.literal(null)]).optional(),
+    checked: z.record(z.string(), z.boolean()).optional(),
+    activeSection: z.number().int().min(0).max(100).optional(),
+    gateEmail: z.string().max(255).optional(),
+  }),
 });
 
 // ── CHECKOUT SCHEMA ───────────────────────────────────────────────────────────
@@ -110,7 +177,8 @@ function validate(data, schema) {
     return { success: true, data: validated };
   } catch (err) {
     // Extract first error message
-    const firstError = err.errors?.[0];
+    const issues = err.issues || err.errors || [];
+    const firstError = issues[0];
     const message = firstError 
       ? `${firstError.path.join('.')}: ${firstError.message}`
       : 'Validation error';
@@ -118,7 +186,7 @@ function validate(data, schema) {
     return { 
       success: false, 
       error: message,
-      details: err.errors, // full error details for debugging
+      details: issues,
     };
   }
 }
@@ -130,6 +198,9 @@ module.exports = {
   ProviderSchema,
   AuditTypeSchema,
   SaveAuditSchema,
+  CheckoutRequestSchema,
+  SupportedCurrencySchema,
+  SaveSessionSchema,
   CreateCheckoutSchema,
   GetBenchmarksSchema,
   UnsubscribeSchema,

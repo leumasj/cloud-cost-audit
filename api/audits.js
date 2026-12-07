@@ -4,11 +4,12 @@
 // Reduces API count for Vercel free tier (12 function limit)
 
 const { createClient } = require('@supabase/supabase-js');
+const { createServiceRoleClient } = require('./lib/_supabase');
 const sentry = require('./lib/_sentry');
-const { SaveAuditSchema, validate } = require('./lib/_validation');
+const { SaveAuditSchema, SaveSessionSchema, UnsubscribeSchema, validate } = require('./lib/_validation');
 const { checkRateLimit } = require('./lib/_ratelimit');
-const { calculateScores } = require('./lib/_scoring');
-const { isUnsubscribeAuthorized } = require('./lib/_unsubscribe');
+const { calculateScores, calculateSavedAuditScore } = require('./lib/_scoring');
+const { generateUnsubscribeToken, isUnsubscribeAuthorized } = require('./lib/_unsubscribe');
 
 // Escapes user-controlled fields before interpolating into HTML responses.
 function escapeHtml(str) {
@@ -61,6 +62,10 @@ function sendUnsubscribeError(res, error) {
 }
 
 module.exports = async function handler(req, res) {
+  if (req.query.action === 'cleanup-retention') {
+    return await handleRetentionCleanup(req, res);
+  }
+
   // Create Supabase client inside handler to avoid early connection
   const supabase = createClient(
     process.env.SUPABASE_URL,
@@ -80,6 +85,7 @@ module.exports = async function handler(req, res) {
   // GET is used for session retrieval and unsubscribe links
   if (req.method === 'GET') {
     const { action: getAction } = req.query;
+    if (getAction === 'checkout-status') return await handleCheckoutStatus(req, res);
     if (getAction === 'get-session') return await handleGetSession(req, res, supabase);
     if (getAction === 'unsubscribe') return await handleUnsubscribe(req, res, supabase);
     return res.status(405).json({ error: 'Method not allowed' });
@@ -104,8 +110,6 @@ module.exports = async function handler(req, res) {
         return await handleShareAudit(req, res, supabase);
       case 'leaderboard-opt-in':
         return await handleLeaderboardOptIn(req, res, supabase);
-      case 'lead_magnet':
-        return await handleLeadMagnet(req, res, supabase);
       case 'newsletter':
         return await handleNewsletter(req, res, supabase);
       case 'save-session':
@@ -119,6 +123,41 @@ module.exports = async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 };
+
+async function handleCheckoutStatus(req, res) {
+  const sessionId = req.query.session_id;
+  if (typeof sessionId !== 'string' || !/^cs_(?:test|live)_[A-Za-z0-9]+$/.test(sessionId)) {
+    return res.status(400).json({ error: 'Invalid checkout session ID' });
+  }
+
+  const rateLimit = await checkRateLimit(req, 'checkout-status', 20, 60 * 60 * 1000);
+  if (rateLimit.limited) {
+    return res.status(429).json({ error: 'Too many requests' });
+  }
+
+  if (!process.env.STRIPE_SECRET_KEY) {
+    return res.status(503).json({ error: 'Payment verification is not configured' });
+  }
+
+  try {
+    const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+    const session = await stripe.checkout.sessions.retrieve(sessionId);
+    return res.status(200).json({
+      paid: session.payment_status === 'paid',
+      amountTotal: session.amount_total,
+      currency: session.currency,
+      productType: session.metadata?.type || 'unknown',
+      transactionId: session.id,
+    });
+  } catch (err) {
+    if (err.statusCode === 404) {
+      return res.status(404).json({ error: 'Checkout session not found' });
+    }
+    console.error('Checkout status verification failed:', err.message);
+    sentry.captureException(err, { context: 'checkout-status' });
+    return res.status(502).json({ error: 'Unable to verify checkout status' });
+  }
+}
 
 // ── SAVE AUDIT ────────────────────────────────────────────────────────────────
 async function handleSaveAudit(req, res, supabase) {
@@ -159,29 +198,14 @@ async function handleSaveAudit(req, res, supabase) {
     monthlyBill,
     companyName,
     flaggedIds,
-    wasteScore,
-    savingsMin,
-    savingsMax,
     auditType,
   } = validation.data;
 
-  // Calculate scores
-  const scores = wasteScore 
-    ? { 
-        wasteScore, 
-        letterGrade: require('./lib/_scoring').getLetterGrade(wasteScore),
-        wastePercentage: monthlyBill > 0 ? Math.round((savingsMin / monthlyBill) * 100) : 0,
-      }
-    : calculateScores({
-        flaggedIds,
-        monthlyBill,
-        savingsMin,
-        savingsMax,
-        allChecks: [],
-      });
-
-  const reAuditDue = new Date();
-  reAuditDue.setDate(reAuditDue.getDate() + 90);
+  const scores = calculateSavedAuditScore({
+    flaggedIds,
+    monthlyBill,
+    auditType,
+  });
 
   const { error } = await supabase
     .from('audits')
@@ -195,33 +219,16 @@ async function handleSaveAudit(req, res, supabase) {
       waste_score:      scores.wasteScore || 0,
       letter_grade:     scores.letterGrade || 'F',
       waste_percentage: scores.wastePercentage || 0,
-      savings_min:      savingsMin || 0,
-      savings_max:      savingsMax || 0,
+      savings_min:      scores.savingsMin,
+      savings_max:      scores.savingsMax,
       audit_type:       auditType || 'cost',
-      re_audit_due:     reAuditDue.toISOString(),
+      updated_at:       new Date().toISOString(),
     }, {
       onConflict: 'session_id',
       ignoreDuplicates: false,
     });
 
   if (error) throw error;
-
-  if (email) {
-    const { error: subError } = await supabase
-      .from('subscribers')
-      .upsert({
-        email,
-        provider:     provider || 'AWS',
-        re_audit_due: reAuditDue.toISOString(),
-        unsubscribed: false,
-      }, {
-        onConflict: 'email',
-        ignoreDuplicates: false,
-      });
-    if (subError) {
-      console.error('subscribers upsert error:', subError.message);
-    }
-  }
 
   return res.status(200).json({ 
     success: true,
@@ -239,7 +246,7 @@ async function handleCalculateScore(req, res) {
     return res.status(429).json({ error: 'Too many requests' });
   }
 
-  const { flaggedIds, monthlyBill, savingsMin, savingsMax, allChecks } = req.body;
+  const { flaggedIds, monthlyBill, savingsMin, savingsMax, allChecks, auditType } = req.body;
 
   if (!Array.isArray(flaggedIds)) {
     return res.status(400).json({ error: 'flaggedIds must be an array' });
@@ -251,6 +258,7 @@ async function handleCalculateScore(req, res) {
     savingsMin: Number(savingsMin) || 0,
     savingsMax: Number(savingsMax) || 0,
     allChecks: allChecks || [],
+    auditType: auditType || 'cost',
   });
 
   const { getPerformanceMessage } = require('./lib/_scoring');
@@ -283,6 +291,7 @@ async function handleShareAudit(req, res, supabase) {
   const updateData = {
     is_public: isPublic === true,
     display_name: displayName || null,
+    updated_at: new Date().toISOString(),
   };
 
   if (isPublic === false) {
@@ -330,6 +339,7 @@ async function handleLeaderboardOptIn(req, res, supabase) {
   const updateData = {
     public_display: publicDisplay === true,
     display_name: displayName || null,
+    updated_at: new Date().toISOString(),
   };
 
   if (publicDisplay === true) {
@@ -354,38 +364,6 @@ async function handleLeaderboardOptIn(req, res, supabase) {
   });
 }
 
-// ── LEAD MAGNET ───────────────────────────────────────────────────────────────
-// Captures email from the 30-second PDF checklist popup.
-// Stores in subscribers table for re-audit reminders.
-// The PDF itself is served as a public static file — no email needed to download.
-async function handleLeadMagnet(req, res, supabase) {
-  const rateLimit = await checkRateLimit(req, 'lead-magnet', 5, 60 * 60 * 1000);
-  if (rateLimit.limited) return res.status(429).json({ error: 'Too many requests' });
-
-  const { email } = req.body;
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ error: 'Valid email required' });
-  }
-
-  const reAuditDue = new Date();
-  reAuditDue.setDate(reAuditDue.getDate() + 90);
-
-  // Upsert into subscribers — graceful if table doesn't exist yet
-  try {
-    await supabase.from('subscribers').upsert({
-      email,
-      provider:     'Multi-cloud',
-      source:       'lead_magnet',
-      re_audit_due: reAuditDue.toISOString(),
-      unsubscribed: false,
-    }, { onConflict: 'email', ignoreDuplicates: false });
-  } catch (err) {
-    console.warn('Lead magnet subscriber upsert failed (non-critical):', err.message);
-  }
-
-  return res.status(200).json({ success: true });
-}
-
 // ── NEWSLETTER ────────────────────────────────────────────────────────────────
 async function handleNewsletter(req, res, supabase) {
   const rateLimit = await checkRateLimit(req, 'newsletter', 3, 60 * 60 * 1000);
@@ -396,19 +374,20 @@ async function handleNewsletter(req, res, supabase) {
     return res.status(400).json({ error: 'Valid email required' });
   }
 
-  const reAuditDue = new Date();
-  reAuditDue.setDate(reAuditDue.getDate() + 90);
-
   try {
-    await supabase.from('subscribers').upsert({
-      email,
+    const now = new Date().toISOString();
+    const { error } = await supabase.from('subscribers').upsert({
+      email:        email.trim().toLowerCase(),
       provider:     'Multi-cloud',
       source:       'newsletter',
-      re_audit_due: reAuditDue.toISOString(),
+      consented_at: now,
       unsubscribed: false,
+      unsubscribed_at: null,
     }, { onConflict: 'email', ignoreDuplicates: false });
+    if (error) throw error;
   } catch (err) {
-    console.warn('Newsletter subscriber upsert failed:', err.message);
+    console.error('Newsletter subscription failed:', err.message);
+    return res.status(500).json({ error: 'Unable to subscribe right now' });
   }
 
   return res.status(200).json({ success: true });
@@ -421,11 +400,11 @@ async function handleSaveSession(req, res, supabase) {
     return res.status(429).json({ error: 'Too many requests' });
   }
 
-  const { sessionId, sessionData } = req.body;
-
-  if (!sessionId || !sessionData) {
-    return res.status(400).json({ error: 'Missing sessionId or sessionData' });
+  const validation = validate(req.body, SaveSessionSchema);
+  if (!validation.success) {
+    return res.status(400).json({ error: validation.error, details: validation.details });
   }
+  const { sessionId, sessionData } = validation.data;
 
   const { error } = await supabase
     .from('audits')
@@ -435,7 +414,7 @@ async function handleSaveSession(req, res, supabase) {
       monthly_bill:  sessionData.monthlyBill || null,
       company_name:  sessionData.companyName || null,
       flagged_ids:   Object.keys(sessionData.checked || {}).filter(k => sessionData.checked[k]),
-      audit_type:    'cost',
+      audit_type:    sessionData.provider === 'AI APIs' ? 'ai' : sessionData.provider === 'AI Coding Tools' ? 'coding_tools' : 'cost',
       session_state: sessionData,
       updated_at:    new Date().toISOString(),
     }, { onConflict: 'session_id', ignoreDuplicates: false });
@@ -445,6 +424,30 @@ async function handleSaveSession(req, res, supabase) {
   }
 
   return res.status(200).json({ success: true });
+}
+
+async function handleRetentionCleanup(req, res) {
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret || req.headers.authorization !== `Bearer ${cronSecret}`) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+
+  try {
+    const supabaseAdmin = createServiceRoleClient();
+    const { data, error } = await supabaseAdmin.rpc('cleanup_expired_audits');
+    if (error) throw error;
+    if (!Number.isInteger(data) || data < 0) {
+      throw new Error('Audit retention cleanup returned an invalid row count');
+    }
+
+    return res.status(200).json({ deleted: data, retentionDays: 90 });
+  } catch (error) {
+    console.error('Audit retention cleanup failed:', error?.message || error);
+    sentry.captureException(error, { context: 'audit-retention-cleanup' });
+    return res.status(500).json({ error: 'Audit retention cleanup failed' });
+  }
 }
 
 // ── GET SESSION ───────────────────────────────────────────────────────────────
@@ -487,9 +490,9 @@ async function handleGetSession(req, res, supabase) {
 }
 
 // ── UNSUBSCRIBE ───────────────────────────────────────────────────────────────
-// One-click unsubscribe for re-audit reminder emails.
+// Mailbox-confirmed unsubscribe for newsletter emails.
 // Required for CAN-SPAM and GDPR compliance.
-// Called via GET link in the re-audit email footer, or POST from the self-serve form below.
+// GET renders a confirmation form; POST verifies the signed link or sends a confirmation email.
 async function handleUnsubscribe(req, res, supabase) {
   const email = req.query.email;
 
@@ -501,15 +504,50 @@ async function handleUnsubscribe(req, res, supabase) {
       req.on('end', () => resolve(d));
     });
     const params = new URLSearchParams(body);
-    const formEmail = params.get('email');
-    if (formEmail) {
+    const parsed = validate({
+      email: (params.get('email') || '').trim().toLowerCase(),
+    }, UnsubscribeSchema);
+    if (!parsed.success) return res.status(400).send('Enter a valid email address.');
+
+    const formEmail = parsed.data.email;
+    const token = params.get('token');
+    if (isUnsubscribeAuthorized(formEmail, token)) {
       try {
         await markEmailUnsubscribed(supabase, formEmail);
       } catch (error) {
         return sendUnsubscribeError(res, error);
       }
-      return res.status(200).send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Unsubscribed — KloudAudit</title><style>${unsubscribePageStyles}</style></head><body><main class="unsubscribe-card"><div class="brand-mark">⚡</div><h1>You're unsubscribed</h1><p>We've removed <strong>${escapeHtml(formEmail)}</strong> from all KloudAudit emails.</p><a href="https://www.kloudaudit.eu">← Back to KloudAudit</a></main></body></html>`);
+      return res.status(200).send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Unsubscribed — KloudAudit</title><style>${unsubscribePageStyles}</style></head><body><main class="unsubscribe-card"><div class="brand-mark">⚡</div><h1>You're unsubscribed</h1><p>We've removed <strong>${escapeHtml(formEmail)}</strong> from newsletter emails. Transactional report and order emails may still be sent.</p><a href="https://www.kloudaudit.eu">← Back to KloudAudit</a></main></body></html>`);
     }
+
+    const rateLimit = await checkRateLimit(req, 'unsubscribe-confirmation', 3, 60 * 60 * 1000);
+    if (rateLimit.limited) return res.status(429).send('Too many requests. Please try again later.');
+
+    const unsubscribeToken = generateUnsubscribeToken(formEmail);
+    if (!unsubscribeToken) {
+      console.error('Unsubscribe confirmation unavailable: signing secret is not configured');
+      return res.status(503).send('Unsubscribe confirmation is temporarily unavailable. Please email admin@kloudaudit.eu.');
+    }
+
+    try {
+      if (!process.env.RESEND_API_KEY) throw new Error('Resend is not configured');
+      const { Resend } = require('resend');
+      const resend = new Resend(process.env.RESEND_API_KEY);
+      const confirmationUrl = `https://www.kloudaudit.eu/api/audits?action=unsubscribe&email=${encodeURIComponent(formEmail)}&token=${unsubscribeToken}`;
+      const { error } = await resend.emails.send({
+        from: 'KloudAudit <admin@kloudaudit.eu>',
+        to: [formEmail],
+        subject: 'Confirm your KloudAudit unsubscribe request',
+        text: `We received a request to stop newsletter emails for this address. If you made this request, confirm it here: ${confirmationUrl}\n\nIf you did not request this, you can ignore this message. Transactional report and order emails are unaffected.`,
+        html: `<p>We received a request to stop newsletter emails for this address.</p><p><a href="${confirmationUrl}">Confirm unsubscribe</a></p><p>If you did not request this, you can ignore this message. Transactional report and order emails are unaffected.</p>`,
+      });
+      if (error) throw error;
+    } catch (error) {
+      console.error('Unsubscribe confirmation email failed:', error?.message || error);
+      return res.status(503).send('Unable to send a confirmation email right now. Please email admin@kloudaudit.eu.');
+    }
+
+    return res.status(200).send(`<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Check your email — KloudAudit</title><style>${unsubscribePageStyles}</style></head><body><main class="unsubscribe-card"><div class="brand-mark">⚡</div><h1>Check your email</h1><p>If this address has a newsletter subscription, we sent a confirmation link. Your subscription will remain active until you confirm.</p><p class="unsubscribe-note">Transactional report and order emails are unaffected.</p></main></body></html>`);
   }
 
   if (!email) {
@@ -520,7 +558,7 @@ async function handleUnsubscribe(req, res, supabase) {
   <main class="unsubscribe-card">
     <div class="brand-mark">⚡</div>
     <h1>Unsubscribe from KloudAudit</h1>
-    <p>Enter your email below to stop receiving re-audit reminders and updates.</p>
+    <p>Enter your email and we'll send a confirmation link to that address.</p>
     <form method="POST" action="/api/audits?action=unsubscribe">
       <input type="email" name="email" required placeholder="you@company.com"
       />
@@ -534,10 +572,7 @@ async function handleUnsubscribe(req, res, supabase) {
 </html>`);
   }
 
-  // The one-click link is signed (see api/lib/_unsubscribe.js). A missing or
-  // invalid token means this wasn't a link we sent — require the visitor to
-  // confirm the email themselves via the form rather than unsubscribing on
-  // the strength of the address alone.
+  // GET links are confirmation pages; only the signed POST changes state.
   if (!isUnsubscribeAuthorized(email, req.query.token)) {
     return res.status(200).send(`<!DOCTYPE html>
 <html>
@@ -546,12 +581,10 @@ async function handleUnsubscribe(req, res, supabase) {
   <main class="unsubscribe-card">
     <div class="brand-mark">⚡</div>
     <h1>Confirm unsubscribe</h1>
-    <p>This link couldn't be verified. Confirm below to unsubscribe <strong>${escapeHtml(email)}</strong> from KloudAudit emails.</p>
+    <p>This link couldn't be verified. Enter the address below and we'll send a confirmation link if it has a subscription.</p>
     <form method="POST" action="/api/audits?action=unsubscribe">
-      <input type="hidden" name="email" value="${escapeHtml(email)}" />
-      <button type="submit">
-        Confirm Unsubscribe
-      </button>
+      <input type="email" name="email" required placeholder="you@company.com" value="${escapeHtml(email)}" />
+      <button type="submit">Send confirmation link</button>
     </form>
     <p class="unsubscribe-note">Or email <a href="mailto:admin@kloudaudit.eu">admin@kloudaudit.eu</a> to unsubscribe manually.</p>
   </main>
@@ -559,31 +592,20 @@ async function handleUnsubscribe(req, res, supabase) {
 </html>`);
   }
 
-  try {
-    await markEmailUnsubscribed(supabase, email);
-
-    // Return a clean confirmation page — no redirect needed
-    return res.status(200).send(`
-      <!DOCTYPE html>
-      <html>
-      <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Unsubscribed — KloudAudit</title><style>${unsubscribePageStyles}</style></head>
-      <body>
-        <main class="unsubscribe-card">
-          <div class="brand-mark">⚡</div>
-          <h1>You're unsubscribed</h1>
-          <p>
-            We've removed <strong>${escapeHtml(email)}</strong> from re-audit reminders.
-            You won't receive any more emails from us.
-          </p>
-          <p class="unsubscribe-note">
-            The free audit at <a href="https://www.kloudaudit.eu">kloudaudit.eu</a> is always available if you want to check your cloud costs.
-          </p>
-        </main>
-      </body>
-      </html>
-    `);
-
-  } catch (err) {
-    return sendUnsubscribeError(res, err);
-  }
+  return res.status(200).send(`<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Confirm unsubscribe — KloudAudit</title><style>${unsubscribePageStyles}</style></head>
+<body>
+  <main class="unsubscribe-card">
+    <div class="brand-mark">⚡</div>
+    <h1>Confirm unsubscribe</h1>
+    <p>Click below to stop newsletter emails for <strong>${escapeHtml(email)}</strong>. Transactional report and order emails are unaffected.</p>
+    <form method="POST" action="/api/audits?action=unsubscribe">
+      <input type="hidden" name="email" value="${escapeHtml(email)}" />
+      <input type="hidden" name="token" value="${escapeHtml(req.query.token)}" />
+      <button type="submit">Confirm Unsubscribe</button>
+    </form>
+  </main>
+</body>
+</html>`);
 }

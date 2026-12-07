@@ -1,8 +1,8 @@
 // api/email.js
-// KloudAudit — Unified Email Endpoint (consolidates send-report + send-reaudit)
+// KloudAudit — Unified Email Endpoint
 // Reduces API count for Vercel free tier (12 function limit)
 
-const { createClient } = require('@supabase/supabase-js');
+const { createServiceRoleClient } = require('./lib/_supabase');
 const { checkRateLimit } = require('./lib/_ratelimit');
 const { ALLOWED_ORIGINS } = require('./lib/_config');
 const { generateUnsubscribeToken } = require('./lib/_unsubscribe');
@@ -10,8 +10,8 @@ const { generateUnsubscribeToken } = require('./lib/_unsubscribe');
 // Builds a one-click unsubscribe link, signed when a secret is configured.
 function unsubscribeUrl(email) {
   const token = generateUnsubscribeToken(email);
-  const base = `https://www.kloudaudit.eu/api/audits?action=unsubscribe&email=${encodeURIComponent(email)}`;
-  return token ? `${base}&token=${token}` : base;
+  if (!token) throw new Error('Unsubscribe signing secret is not configured');
+  return `https://www.kloudaudit.eu/api/audits?action=unsubscribe&email=${encodeURIComponent(email)}&token=${token}`;
 }
 
 // Escapes user-controlled fields before interpolating into HTML emails.
@@ -28,7 +28,7 @@ module.exports = async function handler(req, res) {
     return handleSendReport(req, res);
   }
   if (action === 'send-reaudit') {
-    return handleSendReaudit(req, res);
+    return res.status(410).json({ error: 'Re-audit reminders are disabled' });
   }
   return res.status(400).json({ error: 'Unknown action' });
 };
@@ -36,14 +36,6 @@ module.exports = async function handler(req, res) {
 // ── SEND REPORT ───────────────────────────────────────────────────────────────
 // Sends the free audit report summary to the user's email via Resend
 async function handleSendReport(req, res) {
-  // Initialise clients inside handler so env vars are available at call time
-  const supabaseAdmin = createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY
-  );
-  const { Resend } = require('resend');
-  const resend = new Resend(process.env.RESEND_API_KEY);
-
   // CORS — restrict to KloudAudit domains only
   const origin = req.headers.origin;
   if (ALLOWED_ORIGINS.includes(origin)) {
@@ -63,6 +55,15 @@ async function handleSendReport(req, res) {
   const rateLimit = await checkRateLimit(req, 'send-report', 10, 60 * 60 * 1000);
   if (rateLimit.limited) {
     return res.status(429).json({ error: 'Too many requests' });
+  }
+
+  let resend;
+  try {
+    const { Resend } = require('resend');
+    resend = new Resend(process.env.RESEND_API_KEY);
+  } catch (err) {
+    console.error('Report email dependencies unavailable:', err.message);
+    return res.status(503).json({ error: 'Email service is not configured' });
   }
 
   try {
@@ -130,44 +131,27 @@ async function handleSendReport(req, res) {
 </body>
 </html>`;
 
-    await Promise.all([
-      // Send report to user
-      resend.emails.send({
-        from:    'Samuel @ KloudAudit <admin@kloudaudit.eu>',
-        to:      [email],
-        subject: `Your ${safeProvider} Audit Report — $${Number(savingsMin).toLocaleString()}–$${Number(savingsMax).toLocaleString()}/mo found`,
-        html,
-      }),
-      // Notify admin (plain text, not HTML — no escaping needed, but still cap length)
-      resend.emails.send({
+    const reportResult = await resend.emails.send({
+      from:    'Samuel @ KloudAudit <admin@kloudaudit.eu>',
+      to:      [email],
+      subject: `Your ${safeProvider} Audit Report — $${Number(savingsMin).toLocaleString()}–$${Number(savingsMax).toLocaleString()}/mo found`,
+      html,
+    });
+    if (reportResult.error) throw reportResult.error;
+
+    try {
+      const adminResult = await resend.emails.send({
         from:    'KloudAudit System <admin@kloudaudit.eu>',
         to:      ['admin@kloudaudit.eu'],
         subject: `📬 Free report requested — ${email} · ${provider} · $${Number(savingsMin).toLocaleString()}–$${Number(savingsMax).toLocaleString()}/mo`,
         text: `Email: ${email}\nProvider: ${provider}\nBill: $${monthlyBill}/mo\nSavings: $${savingsMin}–$${savingsMax}/mo\nIssues: ${flaggedCount}\n${flaggedIssues.join(', ')}`,
-      }),
-    ]);
-
-    const sessionId = req.body.sessionId || req.body.session_id || 'unknown';
-    const followUpAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    await supabaseAdmin
-      .from('delivery_queue')
-      .insert({
-        stripe_session_id: `abandoned_${sessionId}_${Date.now()}`,
-        product_type: 'abandoned_audit_email',
-        customer_email: email,
-        metadata: {
-          provider: provider,
-          wasteScore: savPct,
-          savingsMin: savingsMin,
-          savingsMax: savingsMax,
-          flaggedCount: flaggedCount,
-          monthlyBill: monthlyBill,
-        },
-        scheduled_for: followUpAt.toISOString(),
-        status: 'pending',
-      })
-      .onConflict('stripe_session_id')
-      .ignore();
+      });
+      if (adminResult.error) {
+        console.error('Report notification to admin failed:', adminResult.error.message);
+      }
+    } catch (adminError) {
+      console.error('Report notification to admin failed:', adminError.message);
+    }
 
     return res.status(200).json({ success: true });
 
@@ -177,10 +161,10 @@ async function handleSendReport(req, res) {
   }
 }
 
-// ── SEND REAUDIT ──────────────────────────────────────────────────────────────
-// KloudAudit — 90-Day Re-audit Reminder
+// ── LEGACY REAUDIT HANDLER (ROUTE DISABLED) ───────────────────────────────────
+// This handler is retained for historical reference; the public action returns 410.
 //
-// Called daily by cron-job.org at 9am Europe/Warsaw.
+// Previously called daily by cron-job.org at 9am Europe/Warsaw.
 // Finds subscribers whose re_audit_due is within the next 24 hours
 // and sends a personalised re-audit invitation email.
 //
@@ -293,16 +277,7 @@ function buildReauditEmail(subscriber) {
 </html>`;
 }
 
-async function handleSendReaudit(req, res) {
-  // Initialise clients inside handler so env vars are available at call time
-  const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
-  // Admin client for read operations — anon key only has INSERT/UPDATE
-  const supabaseAdmin = createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY
-  );
-  const { Resend } = require('resend');
-  const resend = new Resend(process.env.RESEND_API_KEY);
+async function _legacySendReaudit(req, res) {
   if (req.method !== 'GET' && req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -314,6 +289,10 @@ async function handleSendReaudit(req, res) {
   }
 
   try {
+    const supabaseAdmin = createServiceRoleClient();
+    const { Resend } = require('resend');
+    const resend = new Resend(process.env.RESEND_API_KEY);
+
     // Find subscribers due for re-audit in the next 24 hours
     const now      = new Date();
     const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
@@ -356,7 +335,7 @@ async function handleSendReaudit(req, res) {
         });
 
         // Update re_audit_due to 90 days from now (so they get reminded again)
-        await supabase
+        await supabaseAdmin
           .from('subscribers')
           .update({ re_audit_due: new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000).toISOString() })
           .eq('email', subscriber.email);

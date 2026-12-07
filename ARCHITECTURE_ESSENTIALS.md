@@ -22,7 +22,7 @@ The 10 things that have caused real production bugs. Check every one of these be
 
 10. **Never add fabricated testimonials, fake customer logos, or fake "real-time" activity data.** This has been explicitly removed once already. Zero real testimonials is an honest, acceptable state — invented ones are not.
 
-## Current repo baseline (as of 2026-09-02)
-- Vercel Hobby usage remains capped at 12 serverless functions; route new logic into existing multi-action handlers instead of adding more files.
+## Current repo baseline (as of 2026-12-06)
+- Vercel Hobby usage remains capped at 12 serverless functions; 11 are currently used. Route new logic into existing multi-action handlers instead of adding more files.
 - `delivery_queue` and `report_cache` are the key delivery-state tables; do not assume other columns exist without checking `information_schema.columns`.
 - Resend is the active email provider, with `actual_delivery_status` populated by the Resend webhook and checked before declaring a customer email as received.

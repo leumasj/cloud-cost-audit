@@ -16,14 +16,10 @@
 
 'use strict';
 
-const { createClient } = require('@supabase/supabase-js');
+const { createServiceRoleClient } = require('./_supabase');
 
-function getSupabase() {
-  return createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY
-  );
-}
+let lastCleanupAt = 0;
+const CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 
 async function checkRateLimit(req, action, maxRequests, windowMs) {
   const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim()
@@ -33,14 +29,15 @@ async function checkRateLimit(req, action, maxRequests, windowMs) {
   const windowStart = new Date(Date.now() - windowMs).toISOString();
 
   try {
-    const supabase = getSupabase();
+    const supabase = createServiceRoleClient();
 
     // Count requests in the current window
-    const { count } = await supabase
+    const { count, error: countError } = await supabase
       .from('rate_limits')
       .select('*', { count: 'exact', head: true })
       .eq('ip', key)
       .gte('created_at', windowStart);
+    if (countError) throw countError;
 
     if (count >= maxRequests) {
       // Find the oldest entry to calculate the reset time
@@ -67,17 +64,23 @@ async function checkRateLimit(req, action, maxRequests, windowMs) {
     }
 
     // Log this request
-    await supabase
+    const { error: insertError } = await supabase
       .from('rate_limits')
       .insert({ ip: key, created_at: new Date().toISOString() });
+    if (insertError) throw insertError;
 
-    // Clean up expired entries (best-effort, non-blocking)
-    supabase
-      .from('rate_limits')
-      .delete()
-      .lt('created_at', windowStart)
-      .then(() => {})
-      .catch(() => {});
+    // Cleanup is best-effort and throttled per warm function instance.
+    if (Date.now() - lastCleanupAt >= CLEANUP_INTERVAL_MS) {
+      lastCleanupAt = Date.now();
+      supabase
+        .from('rate_limits')
+        .delete()
+        .lt('created_at', windowStart)
+        .then(({ error }) => {
+          if (error) console.warn('Rate limit cleanup failed:', error.message);
+        })
+        .catch(err => console.warn('Rate limit cleanup failed:', err.message));
+    }
 
     return {
       limited:   false,

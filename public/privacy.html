@@ -219,11 +219,11 @@
   <div class="container">
     <div class="page-header">
       <h1>Privacy Policy</h1>
-      <p class="meta">Last updated: 3 May 2026 · Version 1.0 · Applicable law: GDPR (EU) 2016/679</p>
+      <p class="meta">Last updated: December 2026 · Applicable law: GDPR (EU) 2016/679</p>
     </div>
 
     <div class="highlight">
-      <p><strong>Plain language summary:</strong> We collect only what we need to run the service. We never sell your data. We never access your cloud account. If you give us your email, we use it to send your report and optional 90-day re-audit reminders. You can unsubscribe at any time. Audit answers are stored anonymously.</p>
+      <p><strong>Plain language summary:</strong> We never sell your data or access your cloud account. If you request an emailed report or buy a product, we use your email to deliver it. Newsletter email is separate and opt-in. Private, unpaid audit answers and resumable sessions are automatically deleted after 90 days of inactivity. Paid or publicly shared audits and order records are retained for fulfillment, sharing, or legal recordkeeping. You can request access, correction, or deletion by contacting us.</p>
     </div>
 
     <h2>1. Data Controller</h2>
@@ -249,31 +249,31 @@
       <tbody>
         <tr>
           <td><strong>Email address</strong></td>
-          <td>When you optionally provide it at the email gate or at Blueprint checkout</td>
+          <td>When you request an emailed report, buy a product, or separately subscribe to the newsletter</td>
           <td>Consent (email gate) / Contract (checkout)</td>
-          <td>Send your audit report or Blueprint; send 90-day re-audit reminders if you consent</td>
-          <td>Until you unsubscribe, or 3 years after last activity</td>
+          <td>Deliver the requested report or purchased product; send the newsletter only to subscribers who opted in</td>
+          <td>Newsletter records without a recorded opt-in source are suppressed. Active opt-ins are retained until unsubscribe or a deletion request; transaction records may be retained where legally required.</td>
         </tr>
         <tr>
           <td><strong>Audit answers</strong></td>
           <td>When you complete the cost or security audit</td>
-          <td>Legitimate interest (service improvement, benchmarking)</td>
-          <td>Generate your report; aggregate anonymised benchmark statistics</td>
-          <td>3 years, anonymised after 12 months</td>
+          <td>Contract or steps you request; legitimate interests for service operation</td>
+          <td>Generate and save your audit report; support product operation and aggregate statistics</td>
+          <td>Private, unpaid, non-public audits with no linked delivery job are deleted after 90 days of inactivity. Paid or publicly shared audit details and audits linked to a delivery job are retained for fulfillment, sharing, or legal recordkeeping; you may request deletion.</td>
         </tr>
         <tr>
           <td><strong>Session ID</strong></td>
           <td>Automatically on first visit, stored in localStorage</td>
           <td>Legitimate interest</td>
-          <td>Link your audit record across page refreshes; enable return-visit recognition</td>
-          <td>Stored locally in your browser; server-side record retained 3 years</td>
+          <td>Restore your in-progress audit and link it to a saved audit when you request that service</td>
+          <td>Saved audit sessions and their local session ID expire after 90 days of inactivity. Server-side audit records follow the audit-answer retention rules above.</td>
         </tr>
         <tr>
           <td><strong>Cloud provider + bill size</strong></td>
           <td>During the audit intake step</td>
           <td>Contract (providing the service)</td>
           <td>Calculate savings estimates; generate personalised Blueprint</td>
-          <td>3 years, anonymised after 12 months</td>
+          <td>Follows the audit-answer retention rules above. Paid or publicly shared audits and audits linked to a delivery job may be retained longer.</td>
         </tr>
         <tr>
           <td><strong>Payment data</strong></td>
@@ -287,7 +287,7 @@
           <td>On API requests (rate limiting)</td>
           <td>Legitimate interest (security)</td>
           <td>Prevent abuse of the AI preview endpoint (rate limit: 5 requests/IP/hour)</td>
-          <td>In-memory only; cleared on server restart (no persistent storage)</td>
+          <td>Used for request security and rate limiting; infrastructure providers may retain standard request logs under their own policies.</td>
         </tr>
       </tbody>
     </table>
@@ -306,9 +306,9 @@
     <ul>
       <li><strong>Delivering your audit report</strong> — sent once, immediately after you provide your email</li>
       <li><strong>Delivering your Blueprint</strong> — sent once after payment is confirmed</li>
-      <li><strong>90-day re-audit reminders</strong> — one email approximately 90 days after your audit, reminding you to re-check for new waste or security issues. Each reminder includes a one-click unsubscribe link</li>
+      <li><strong>Newsletter</strong> — only if you separately subscribe; you can unsubscribe using the link in the email</li>
     </ul>
-    <p>We do not send marketing newsletters. We do not share your email with third parties for marketing purposes. We do not sell email addresses.</p>
+    <p>We do not automatically enroll audit or checkout emails in the newsletter or send audit follow-up reminders. We do not sell email addresses.</p>
 
     <h2>4. Data Processors (Third Parties)</h2>
     <table>
@@ -318,8 +318,8 @@
       <tbody>
         <tr>
           <td><strong>Supabase</strong></td>
-          <td>Database — stores audit records and subscriber list</td>
-          <td>Email (if provided), provider, bill range, flagged issues, waste score</td>
+          <td>Database — stores audit records and newsletter subscriptions</td>
+          <td>Audit session ID, email if provided, provider, bill range, company name if provided, flagged issues, and score</td>
           <td>EU (AWS eu-central-1)</td>
         </tr>
         <tr>
@@ -337,7 +337,7 @@
         <tr>
           <td><strong>Anthropic (Claude AI)</strong></td>
           <td>Blueprint generation</td>
-          <td>Provider, bill size, flagged issue labels — no personal identifiers</td>
+          <td>Provider, bill size, company name if provided, and flagged issue labels. Do not include personal or confidential information in company names or audit answers.</td>
           <td>USA (EU-US Data Privacy Framework)</td>
         </tr>
         <tr>
@@ -347,23 +347,29 @@
           <td>USA / EU edge nodes (EU-US Data Privacy Framework)</td>
         </tr>
         <tr>
+          <td><strong>Google Fonts</strong></td>
+          <td>Web font delivery</td>
+          <td>Browser request data, including IP address</td>
+          <td>Provider-dependent</td>
+        </tr>
+        <tr>
           <td><strong>Sentry</strong></td>
-          <td>Error tracking</td>
-          <td>Error messages and stack traces — no personal data sent intentionally</td>
+          <td>Optional client error/performance monitoring after consent; server error monitoring for service operation</td>
+          <td>Error messages, stack traces, and technical request context</td>
           <td>USA (EU-US Data Privacy Framework)</td>
         </tr>
         <tr>
-          <td><strong>ipapi.co</strong></td>
-          <td>Currency detection</td>
-          <td>IP address lookup (country only, not stored by us)</td>
-          <td>UK</td>
+          <td><strong>Google Analytics, Microsoft Clarity, Vercel Analytics/Speed Insights, and Apollo</strong></td>
+          <td>Optional website analytics and visitor activity measurement, loaded only after you accept optional analytics</td>
+          <td>Usage events, device/browser information, and online identifiers as described by each provider</td>
+          <td>Provider-dependent</td>
         </tr>
       </tbody>
     </table>
 
     <h2>5. Cookies and Local Storage</h2>
-    <p>KloudAudit uses <strong>localStorage</strong> (not cookies) to store a single anonymous session ID in your browser. This ID is a randomly generated string (e.g. <code>ka_1234567890_abc123</code>). It contains no personal information.</p>
-    <p>We do not use tracking cookies. We do not use advertising cookies. We do not use third-party analytics cookies.</p>
+    <p>KloudAudit uses <strong>localStorage</strong> for an audit session, saved progress, and your analytics preference. A session can contain the answers and email you enter, so it is not necessarily anonymous. Saved audit sessions expire after 90 days of inactivity; your analytics preference remains until you change it.</p>
+    <p>Optional analytics and visitor-measurement tools (Google Analytics, Microsoft Clarity, Vercel Analytics/Speed Insights, Apollo, and client-side Sentry) are not loaded unless you accept them in the consent banner. Some providers may use cookies or similar online identifiers. You can change your choice with the Cookie settings control on the homepage.</p>
     <p>Vercel's infrastructure may set functional cookies for CDN edge caching. These are strictly necessary for the service to function and are exempt from consent requirements under ePrivacy rules.</p>
 
     <h2>6. Your Rights Under GDPR</h2>
@@ -375,14 +381,14 @@
       <li><strong>Right to restriction</strong> — ask us to limit how we process your data</li>
       <li><strong>Right to portability</strong> — request your data in a machine-readable format</li>
       <li><strong>Right to object</strong> — object to processing based on legitimate interests</li>
-      <li><strong>Right to withdraw consent</strong> — unsubscribe from re-audit emails at any time using the link in any email we send</li>
+      <li><strong>Right to withdraw consent</strong> — unsubscribe from the newsletter using its email link or change optional analytics preferences in Cookie settings</li>
     </ul>
     <p>To exercise any of these rights, email <a href="mailto:admin@kloudaudit.eu">admin@kloudaudit.eu</a>. We will respond within <strong>30 days</strong>.</p>
     <p>You also have the right to lodge a complaint with the Polish supervisory authority: <strong>Urząd Ochrony Danych Osobowych (UODO)</strong> — <a href="https://uodo.gov.pl" target="_blank" rel="noopener">uodo.gov.pl</a></p>
 
-    <h2>7. Unsubscribing from Re-audit Emails</h2>
-    <p>Every re-audit reminder email includes a one-click unsubscribe link. Clicking it will immediately remove you from all future reminder emails. No account, no form, no waiting.</p>
-    <p>You can also unsubscribe by emailing <a href="mailto:admin@kloudaudit.eu">admin@kloudaudit.eu</a> from the address you want removed.</p>
+    <h2>7. Newsletter Preferences</h2>
+    <p>Newsletter messages include an unsubscribe link. Confirming an unsubscribe link or a self-service request stops newsletter email; an email address alone cannot unsubscribe another person. Audit report and paid-product delivery emails are transactional and are not newsletter enrollment.</p>
+    <p>You can also request removal from the newsletter by emailing <a href="mailto:admin@kloudaudit.eu">admin@kloudaudit.eu</a> from the address you want removed.</p>
 
     <h2>8. Data Security</h2>
     <p>We take reasonable technical and organisational measures to protect your data:</p>
@@ -391,7 +397,7 @@
       <li>Supabase database access uses row-level security with anon key (read-only for non-admin operations)</li>
       <li>API endpoints are rate-limited to prevent abuse</li>
       <li>Payment processing is handled entirely by Stripe — we never see your card details</li>
-      <li>Error logs (Sentry) are reviewed regularly and purged</li>
+      <li>Optional browser analytics are disabled unless you consent; server-side error monitoring is used to operate the service</li>
     </ul>
     <p>No system is perfectly secure. In the event of a data breach affecting your personal data, we will notify you and the relevant supervisory authority within 72 hours as required by GDPR Article 33.</p>
 
@@ -399,7 +405,7 @@
     <p>KloudAudit is a professional B2B tool intended for use by adults (18+). We do not knowingly collect data from children under 16. If you believe a child has provided us with personal data, contact us immediately at <a href="mailto:admin@kloudaudit.eu">admin@kloudaudit.eu</a>.</p>
 
     <h2>10. International Transfers</h2>
-    <p>Some of our processors (Stripe, Resend, Anthropic, Vercel, Sentry) are based in the United States. Transfers to these processors are covered by the <strong>EU-US Data Privacy Framework</strong>, which the European Commission has recognised as providing adequate protection.</p>
+    <p>Some service providers may process data outside the European Economic Area. We use the safeguards and transfer mechanisms applicable to each provider; provider-specific privacy and transfer terms may also apply.</p>
 
     <h2>11. Changes to This Policy</h2>
     <p>We may update this Privacy Policy from time to time. The date at the top shows when it was last updated. If we make significant changes affecting your rights, we will notify you by email if we have your address.</p>
@@ -414,6 +420,7 @@
 
     <div class="footer-nav">
       <a href="https://www.kloudaudit.eu">Home</a>
+      <a href="https://www.kloudaudit.eu/?cookie-settings=1">Cookie settings</a>
       <a href="https://www.kloudaudit.eu/terms/">Terms of Service</a>
       <button onclick="openContact()">Contact</button>
     </div>

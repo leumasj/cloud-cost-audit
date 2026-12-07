@@ -263,7 +263,7 @@ const faqSchema = JSON.stringify({
     { "@type": "Question", "name": "How is the AI Blueprint different from the free report?",
       "acceptedAnswer": { "@type": "Answer", "text": "The free report tells you what is wrong. The Blueprint tells you exactly how to fix it — with CLI commands, Terraform snippets, IAM policy templates, and verification steps specific to your provider." }},
     { "@type": "Question", "name": "How fast do I receive the Blueprint?",
-      "acceptedAnswer": { "@type": "Answer", "text": "Within 2 minutes of payment. Claude AI generates your personalised guide in ~30 seconds, then it is delivered to your inbox." }},
+      "acceptedAnswer": { "@type": "Answer", "text": "Typically within 5 minutes of payment. Generation and delivery time may vary." }},
     { "@type": "Question", "name": "Is this a subscription?",
       "acceptedAnswer": { "@type": "Answer", "text": "No. One-time payment — $79 for the Cost Blueprint, $29 for the Security Blueprint. You get a permanent document you implement at your own pace." }},
     { "@type": "Question", "name": "What cloud providers do you support?",
@@ -283,7 +283,7 @@ const howToSchema = JSON.stringify({
     { "@type": "HowToStep", "name": "Select your provider", "text": "Choose AWS, GCP, Azure, Multi-Cloud, AI APIs, or AI Coding Tools." },
     { "@type": "HowToStep", "name": "Complete 18 audit checks", "text": "Answer questions about your infrastructure across compute, storage, network, database, and governance." },
     { "@type": "HowToStep", "name": "Get your Waste Score", "text": "Receive a personalised score from 0-100 with estimated monthly savings." },
-    { "@type": "HowToStep", "name": "Get the AI Blueprint", "text": "Pay $79 to receive exact CLI commands and a 30-day remediation roadmap in your inbox within 2 minutes." },
+    { "@type": "HowToStep", "name": "Get the AI Blueprint", "text": "Pay $79 to receive exact CLI commands and a remediation roadmap in your inbox, typically within 5 minutes." },
   ]
 });
 

@@ -384,7 +384,7 @@ function LandingSavingsCard({ spend, onSpendChange }) {
         <span>Illustrative estimate · not a guarantee</span>
       </div>
       <div className="landing-savings-card__range">
-        <label htmlFor="hero-spend-range">Estimated monthly cloud and AI spend</label>
+        <label htmlFor="hero-spend-range">Estimated monthly cloud spend</label>
         <div className="landing-savings-card__spend"><strong>${monthlySpend.toLocaleString()}</strong><span>/ month</span></div>
         <input
           id="hero-spend-range"
@@ -1254,7 +1254,7 @@ function SecurityBlueprintModal({
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", background: "rgba(248,113,113,0.06)", border: "1px solid rgba(248,113,113,0.15)", borderRadius: "10px", padding: "14px 16px" }}>
               <div>
                 <p style={{ fontSize: "13px", fontWeight: 700, color: "#fff", margin: "0 0 2px" }}>{selectedProduct === "bundle" ? "Cost + Security Bundle" : "Security Blueprint"}</p>
-                <p style={{ fontSize: "12px", color: "#94a3b8", margin: 0 }}>{selectedProduct === "bundle" && needsCostAudit ? "Run your free cost audit before payment" : "One-time · Delivered within 2 minutes"}</p>
+                <p style={{ fontSize: "12px", color: "#94a3b8", margin: 0 }}>{selectedProduct === "bundle" && needsCostAudit ? "Run your free cost audit before payment" : "One-time · Delivered within 5 minutes"}</p>
               </div>
               <span style={{ fontSize: "22px", fontWeight: 800, color: selectedProduct === "bundle" ? "#a5b4fc" : "#f87171" }}>{selectedProduct === "bundle" ? (currency.bundlePrice || "$89") : (currency.securityPrice || "$29")}</span>
             </div>
@@ -1659,7 +1659,7 @@ const ComparisonTable = memo(function ComparisonTable() {
     <div style={{ marginBottom: "90px" }}>
       <div style={{ textAlign: "center", marginBottom: "48px" }}>
         <p style={{ fontSize: "11px", letterSpacing: "3px", color: "var(--green)", fontWeight: 700, textTransform: "uppercase", marginBottom: "12px" }}>Built for a low-friction first review</p>
-        <h2 className="display" style={{ fontSize: "clamp(28px,3.5vw,44px)", fontWeight: 800, letterSpacing: "-1.5px", color: "#fff" }}>A practical first step for cloud and AI spend</h2>
+        <h2 className="display" style={{ fontSize: "clamp(28px,3.5vw,44px)", fontWeight: 800, letterSpacing: "-1.5px", color: "#fff" }}>A practical first step to reduce cloud costs</h2>
         <p style={{ color: "var(--text-muted)", fontSize: "16px", marginTop: "12px" }}>Understand potential opportunities before connecting any tools—there is no connection to make.</p>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: "14px" }}>
@@ -2279,6 +2279,7 @@ function WasteScoreCard({ flagged, allChecks, savPct, savMin, savMax, onShare, p
 
 
 const SESSION_VERSION = 1;
+const SESSION_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 const RESTORABLE_STEPS = ['intake', 'audit', 'email_gate', 'report'];
 
 // ── BLUEPRINT MODAL ───────────────────────────────────────────────────────────
@@ -2315,16 +2316,16 @@ const BlueprintModal = memo(function BlueprintModal({ onClose, onBuy, currency, 
           <div className="blueprint-checkout-icon" style={{ fontSize: "40px", marginBottom: "12px" }}>📄</div>
           <h2 id="blueprint-dialog-title" className="display blueprint-checkout-title" style={{ fontSize: "24px", fontWeight: 800, color: "#fff", letterSpacing: "-0.5px", marginBottom: "8px" }}>{isAi ? "Get Your AI Cost Blueprint" : isCodingTools ? "Get Your Coding Tools Blueprint" : "Get Your Cost Blueprint"}</h2>
           <p className="blueprint-checkout-description" style={{ fontSize: "13px", color: "var(--text-muted)", lineHeight: 1.6 }}>
-            Enter your email and you&apos;ll be redirected to secure payment. Your personalised {isAi ? "AI cost remediation" : isCodingTools ? "AI coding tools remediation" : (provider || "cloud")} {isAi || isCodingTools ? "" : "implementation "}guide lands in your inbox within 2 minutes of payment.
+            Enter your email and you&apos;ll be redirected to secure payment. Your personalised {isAi ? "AI cost remediation" : isCodingTools ? "AI coding tools remediation" : (provider || "cloud")} {isAi || isCodingTools ? "" : "implementation "}guide lands in your inbox within 5 minutes of payment.
           </p>
         </div>
         <div className="blueprint-checkout-benefits" style={{ background: "var(--green-dim)", border: "1px solid var(--green-border)", borderRadius: "10px", padding: "14px 18px", marginBottom: "20px" }}>
           <p style={{ fontSize: "11px", fontWeight: 700, color: "var(--green)", marginBottom: "10px", letterSpacing: "1px", textTransform: "uppercase" }}>What you get:</p>
           {(isAi
-            ? [`Model routing & caching code for ${flaggedCount} flagged issues`, "Spending controls & alert setup steps", "Batch processing code where applicable", "PDF in your inbox in ~2 minutes"]
+            ? [`Model routing & caching code for ${flaggedCount} flagged issues`, "Spending controls & alert setup steps", "Batch processing code where applicable", "PDF in your inbox in ~5 minutes"]
             : isCodingTools
-            ? [`Seat consolidation steps for ${flaggedCount} flagged issues`, "Copilot/Cursor/Windsurf utilization checks", "Tier downgrade and renewal recommendations", "PDF in your inbox in ~2 minutes"]
-            : [`Exact ${provider || "cloud"} CLI commands`, "Terraform snippets per issue", "Step-by-step fix instructions", `${flaggedCount} issues with savings estimates`, "PDF in your inbox in ~2 minutes"]
+            ? [`Seat consolidation steps for ${flaggedCount} flagged issues`, "Copilot/Cursor/Windsurf utilization checks", "Tier downgrade and renewal recommendations", "PDF in your inbox in ~5 minutes"]
+            : [`Exact ${provider || "cloud"} CLI commands`, "Terraform snippets per issue", "Step-by-step fix instructions", `${flaggedCount} issues with savings estimates`, "PDF in your inbox in ~5 minutes"]
           ).map(f => (
             <div key={f} style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
               <span style={{ color: "var(--green)", fontSize: "13px" }}>✓</span>
@@ -2398,7 +2399,7 @@ const BlueprintModal = memo(function BlueprintModal({ onClose, onBuy, currency, 
             <><span style={{ display: "inline-block", width: "15px", height: "15px", border: "2px solid #000", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} /> Redirecting to payment...</>
           ) : `Pay ${displayPrice} → Get Blueprint`}
         </button>
-        <p className="blueprint-checkout-delivery-note" style={{ fontSize: "12px", color: "var(--text-muted)", textAlign: "center", marginTop: "8px", marginBottom: "0" }}>🕐 Delivered to your inbox in ~2 minutes</p>
+        <p className="blueprint-checkout-delivery-note" style={{ fontSize: "12px", color: "var(--text-muted)", textAlign: "center", marginTop: "8px", marginBottom: "0" }}>🕐 Delivered to your inbox in ~5 minutes</p>
         {status === "error" && <p style={{ color: "#f87171", fontSize: "12px", textAlign: "center", marginTop: "10px" }}>Error: {errorMsg} — email admin@kloudaudit.eu</p>}
         <p className="blueprint-checkout-secure-note" style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "center", marginTop: "10px" }}>🔒 Secure payment via Stripe · Prices inclusive of applicable taxes · admin@kloudaudit.eu</p>
         <button type="button" className="blueprint-checkout-cancel" onClick={onClose} style={{ display: "block", margin: "12px auto 0", background: "none", border: "none", color: "var(--text-muted)", fontSize: "12px", cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
@@ -2454,7 +2455,7 @@ const CfoReportModal = memo(function CfoReportModal({ onClose, onBuy, currency, 
             "Financial impact table with annual ROI",
             `${flaggedCount} prioritised findings, ranked by dollar impact`,
             "3-phase action plan for leadership sign-off",
-            "Delivered to your inbox in ~2 minutes",
+            "Delivered to your inbox in ~5 minutes",
           ].map(f => (
             <div key={f} style={{ display: "flex", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
               <span style={{ color: "#818cf8", fontSize: "13px" }}>✓</span>
@@ -2526,7 +2527,7 @@ const CfoReportModal = memo(function CfoReportModal({ onClose, onBuy, currency, 
             <><span style={{ display: "inline-block", width: "15px", height: "15px", border: "2px solid #fff", borderTopColor: "transparent", borderRadius: "50%", animation: "spin 0.7s linear infinite" }} /> Redirecting to payment...</>
           ) : `Pay ${currency.cfoReportPrice || "$199"} → Get Board Report`}
         </button>
-        <p style={{ fontSize: "12px", color: "var(--text-muted)", textAlign: "center", marginTop: "8px" }}>🕐 Delivered to your inbox in ~2 minutes</p>
+        <p style={{ fontSize: "12px", color: "var(--text-muted)", textAlign: "center", marginTop: "8px" }}>🕐 Delivered to your inbox in ~5 minutes</p>
         {status === "error" && <p style={{ color: "#f87171", fontSize: "12px", textAlign: "center", marginTop: "10px" }}>Error: {errorMsg} — email admin@kloudaudit.eu</p>}
         <p style={{ fontSize: "11px", color: "var(--text-muted)", textAlign: "center", marginTop: "14px" }}>🔒 Secure payment via Stripe · admin@kloudaudit.eu</p>
         <button type="button" onClick={onClose} style={{ display: "block", margin: "12px auto 0", background: "none", border: "none", color: "var(--text-muted)", fontSize: "12px", cursor: "pointer", fontFamily: "inherit" }}>Cancel</button>
@@ -3142,6 +3143,12 @@ function App() {
       const saved = localStorage.getItem('ka_session');
       if (!saved) return null;
       const session = JSON.parse(saved);
+      if (!Number.isFinite(session.expiresAt) || session.expiresAt <= Date.now()) {
+        localStorage.removeItem('ka_session');
+        localStorage.removeItem('ka_session_id');
+        localStorage.removeItem('ka_session_id_updated_at');
+        return null;
+      }
       if (session.version !== SESSION_VERSION) return null;
       return session;
     } catch { return null; }
@@ -3150,6 +3157,7 @@ function App() {
     if (initialSession && RESTORABLE_STEPS.includes(initialSession.step)) return initialSession.step;
     return 'intro';
   });
+  const [paymentState, setPaymentState] = useState({ status: 'idle', productType: null });
   const [provider, setProvider] = useState(() => initialSession?.provider || '');
   const [monthlyBill, setMonthlyBill] = useState(() => initialSession?.monthlyBill || '');
   const [companyName, setCompanyName] = useState(() => initialSession?.companyName || '');
@@ -3183,8 +3191,6 @@ function App() {
   const [showLeadMagnet, setShowLeadMagnet] = useState(false);
   const [showStickyBar, setShowStickyBar] = useState(false);
   const [auditStats, setAuditStats] = useState(null);
-  const [leadEmail, setLeadEmail] = useState('');
-  const [leadSubmitted, setLeadSubmitted] = useState(false);
   const [showShareCard, setShowShareCard] = useState(false);
   const [sectionToast, setSectionToast] = useState(null); // audit section-complete toast
   const [secSectionToast, setSecSectionToast] = useState(null); // security section-complete toast
@@ -3211,9 +3217,14 @@ function App() {
   
   // ── PERSISTENCE — anonymous session ID ────────────────────────────────────
   const [sessionId] = useState(() => {
-    // Generate once per browser session, persist across page refreshes
+    // Reuse a session ID only while its saved audit session is within retention.
     const existing = localStorage.getItem('ka_session_id');
-    if (existing) return existing;
+    const updatedAt = Number(localStorage.getItem('ka_session_id_updated_at'));
+    if (existing && Number.isFinite(updatedAt) && Date.now() - updatedAt < SESSION_RETENTION_MS) {
+      return existing;
+    }
+    localStorage.removeItem('ka_session_id');
+    localStorage.removeItem('ka_session_id_updated_at');
     const newId = `ka_${Date.now()}_${crypto.randomUUID()}`;
     localStorage.setItem('ka_session_id', newId);
     return newId;
@@ -3223,6 +3234,7 @@ function App() {
   const [subscriptionAvailable, setSubscriptionAvailable] = useState(false);
   const [gateSubmitted, setGateSubmitted] = useState(false);
   const [gateSending, setGateSending] = useState(false);
+  const [gateError, setGateError] = useState('');
   // ── MULTI-CURRENCY ────────────────────────────────────────────────────────
   const [currency, setCurrency] = useState({
     code: "USD", symbol: "$", blueprintPrice: "$79", blueprintAmount: 7900,
@@ -3254,6 +3266,9 @@ function App() {
     }
   };
   const goTo = (s) => {
+    if (s === 'intake') {
+      window.gtag?.('event', 'audit_started', { provider });
+    }
     if (s === 'email_gate') {
       window.gtag?.('event', 'email_gate_reached', { flagged_count: flagged.length, savings_min: savMin });
     }
@@ -3346,16 +3361,42 @@ function App() {
 
     if (paymentStatus === "success" || paymentStatus === "sub_success" || paymentStatus === "session_success") {
       setStep("payment_success");
-      window.gtag?.('event', 'purchase', {
-        transaction_id: checkoutSessionId || undefined,
-        currency: currency.stripeCurrency || undefined,
-        value: bill || undefined,
-        purchase_type: paymentStatus,
-      });
-      params.delete('payment');
-      params.delete('session_id');
-      const newUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
-      window.history.replaceState({}, "", newUrl);
+      setPaymentState({ status: 'checking', productType: null });
+      if (!checkoutSessionId) {
+        setPaymentState({ status: 'unverified', productType: null });
+        return;
+      }
+
+      fetch(`/api/audits?action=checkout-status&session_id=${encodeURIComponent(checkoutSessionId)}`)
+        .then(async response => {
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error || 'Unable to verify payment');
+          if (!result.paid) {
+            setPaymentState({ status: 'pending', productType: result.productType });
+            return;
+          }
+
+          setPaymentState({ status: 'confirmed', productType: result.productType });
+          const dedupeKey = `ka_purchase_${result.transactionId}`;
+          if (!sessionStorage.getItem(dedupeKey)) {
+            window.gtag?.('event', 'purchase', {
+              transaction_id: result.transactionId,
+              currency: result.currency,
+              value: Number.isFinite(result.amountTotal) ? result.amountTotal / 100 : undefined,
+              purchase_type: result.productType,
+            });
+            sessionStorage.setItem(dedupeKey, '1');
+          }
+
+          params.delete('payment');
+          params.delete('session_id');
+          const newUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`;
+          window.history.replaceState(window.history.state || {}, "", newUrl);
+        })
+        .catch(error => {
+          console.error('Payment status verification failed:', error.message);
+          setPaymentState({ status: 'unverified', productType: null });
+        });
       return;
     }
 
@@ -3602,10 +3643,12 @@ useEffect(() => {
     const stepToPersist = (step === 'intro' && RESTORABLE_STEPS.includes(previousStepRef.current))
       ? previousStepRef.current
       : step;
+    const expiresAt = Date.now() + SESSION_RETENTION_MS;
     localStorage.setItem('ka_session', JSON.stringify({
       version: SESSION_VERSION,
-      step: stepToPersist, provider, monthlyBill, companyName, checked, activeSection, gateEmail,
+      expiresAt, step: stepToPersist, provider, monthlyBill, companyName, checked, activeSection, gateEmail,
     }));
+    localStorage.setItem('ka_session_id_updated_at', String(Date.now()));
     // Mirror to Supabase for cross-device resume — debounced so a burst of
     // checkbox clicks fires one network call instead of one per click.
     if (sessionId && step !== 'intro' && step !== 'payment_success') {
@@ -4188,7 +4231,7 @@ aws ec2 describe-reserved-instances \\
           </div>
                 <div style={{ background: "linear-gradient(135deg, rgba(129,140,248,0.08) 0%, rgba(0,255,180,0.06) 100%)", border: "1px solid rgba(129,140,248,0.25)", borderRadius: "14px", padding: "24px", marginTop: "8px" }}>
                   <p style={{ fontSize: "13px", color: "var(--text-dim)", marginBottom: "6px" }}>✅ Your blueprint covers all <strong style={{ color: "#fff" }}>{sampleFlagged.length} issues</strong> found in your audit — not just these 3</p>
-                  <p style={{ fontSize: "13px", color: "var(--text-muted)", marginBottom: "20px" }}>⚡ Delivered to your inbox within 2 minutes of payment</p>
+                  <p style={{ fontSize: "13px", color: "var(--text-muted)", marginBottom: "20px" }}>⚡ Delivered to your inbox within 5 minutes of payment</p>
                   <div style={{
                     background: 'rgba(255,255,255,0.03)',
                     border: '1px solid rgba(255,255,255,0.08)',
@@ -4244,7 +4287,7 @@ aws ec2 describe-reserved-instances \\
                       <p style={{ fontSize: '13px', color: '#fff', marginBottom: '8px' }}>✓ Exact CLI commands per issue</p>
                       <p style={{ fontSize: '13px', color: '#fff', marginBottom: '8px' }}>✓ Terraform snippets</p>
                       <p style={{ fontSize: '13px', color: '#fff', marginBottom: '8px' }}>✓ Step-by-step fix guide</p>
-                      <p style={{ fontSize: '13px', color: '#fff' }}>✓ Delivered in 2 minutes</p>
+                      <p style={{ fontSize: '13px', color: '#fff' }}>✓ Delivered in 5 minutes</p>
                     </div>
                   </div>
                   <button className="glow-btn" onClick={() => { closeModal(); window.gtag?.('event', 'blueprint_clicked', { provider: provider, savings_min: savMin, currency: currency.code }); window.gtag?.('event', 'blueprint_modal_opened', { provider: provider }); setShowBlueprint(true); }} style={{ background: "linear-gradient(135deg, #818cf8, #6366f1)", color: "#fff", border: "none", borderRadius: "10px", padding: "13px 32px", fontSize: "15px", fontWeight: 700, boxShadow: "0 0 20px rgba(129,140,248,0.3)" }}>Get Full Blueprint — {currency.blueprintPrice} →</button>
@@ -4257,6 +4300,10 @@ aws ec2 describe-reserved-instances \\
     );
   };
 
+  const paymentConfirmed = paymentState.status === 'confirmed';
+  const paymentIsSession = paymentState.productType === 'consulting_session';
+  const paymentIsSubscription = paymentState.productType === 'monthly_plan';
+
   // ── PAYMENT SUCCESS ────────────────────────────────────────────────────────
   if (step === "payment_success") return (
     <div className="app">
@@ -4264,18 +4311,33 @@ aws ec2 describe-reserved-instances \\
       <SuspendedParticleBackground />
       <Nav />
       <div style={{ maxWidth: "560px", margin: "0 auto", padding: "120px 24px", textAlign: "center", position: "relative", zIndex: 1 }}>
-        <div style={{ fontSize: "72px", marginBottom: "24px" }}>🎉</div>
-        <h1 className="display" style={{ fontSize: "36px", fontWeight: 800, letterSpacing: "-1.5px", color: "#fff", marginBottom: "12px" }}>Blueprint on its way!</h1>
+        <div style={{ fontSize: "72px", marginBottom: "24px" }}>{paymentConfirmed ? "🎉" : "⏳"}</div>
+        <h1 className="display" style={{ fontSize: "36px", fontWeight: 800, letterSpacing: "-1.5px", color: "#fff", marginBottom: "12px" }}>
+          {paymentConfirmed
+            ? paymentIsSession ? "Session payment received!" : paymentIsSubscription ? "Subscription confirmed!" : "Payment confirmed!"
+            : paymentState.status === 'checking' ? "Verifying your payment…" : "Payment not confirmed yet"}
+        </h1>
         <p style={{ fontSize: "17px", color: "var(--text-muted)", lineHeight: 1.7, marginBottom: "32px" }}>
-          Payment confirmed. Your AI-generated guide is being prepared and will land in your inbox within <strong style={{ color: "var(--green)" }}>5 minutes</strong>.
+          {paymentConfirmed
+            ? paymentIsSession
+              ? "Samuel will confirm your session time by email within 24 hours."
+              : paymentIsSubscription
+                ? "Your monthly plan is active."
+                : <>Your report is being prepared and will land in your inbox within <strong style={{ color: "var(--green)" }}>5 minutes</strong>.</>
+            : paymentState.status === 'checking'
+              ? "We’re checking the payment status with Stripe. This usually takes a few seconds."
+              : "We couldn’t verify the payment yet. Refresh this page to check again, or contact admin@kloudaudit.eu before trying to pay again."}
         </p>
+        {paymentConfirmed && !paymentIsSession && !paymentIsSubscription && (
         <div style={{ background: "var(--green-dim)", border: "1px solid var(--green-border)", borderRadius: "14px", padding: "24px", marginBottom: "32px" }}>
           <p style={{ fontSize: "14px", color: "var(--text-dim)", marginBottom: "4px" }}>Check your email for a message from</p>
           <p style={{ fontSize: "16px", fontWeight: 700, color: "var(--green)" }}>admin@kloudaudit.eu</p>
-          <p style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "8px" }}>Subject: "⚡ Your [Provider] Cost Blueprint is ready"</p>
+          <p style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "8px" }}>Your report will be sent to the email address used at checkout.</p>
           <p style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>Check spam if you don't see it within 5 minutes.</p>
         </div>
-        <button className="glow-btn" onClick={() => { localStorage.removeItem('ka_session'); setChecked({}); setProvider(''); setMonthlyBill(''); setCompanyName(''); setActiveSection(0); setGateEmail(''); setAiPreview(null); setAiPreviewLoading(false); goTo('intro'); }} style={{ background: "var(--green)", color: "#000", border: "none", borderRadius: "12px", padding: "14px 32px", fontSize: "15px", cursor: "pointer", boxShadow: "0 0 24px rgba(0,255,180,0.3)" }}>Start a New Audit →</button>
+        )}
+        {paymentConfirmed && <button className="glow-btn" onClick={() => { localStorage.removeItem('ka_session'); setChecked({}); setProvider(''); setMonthlyBill(''); setCompanyName(''); setActiveSection(0); setGateEmail(''); setAiPreview(null); setAiPreviewLoading(false); goTo('intro'); }} style={{ background: "var(--green)", color: "#000", border: "none", borderRadius: "12px", padding: "14px 32px", fontSize: "15px", cursor: "pointer", boxShadow: "0 0 24px rgba(0,255,180,0.3)" }}>Start a New Audit →</button>}
+        {!paymentConfirmed && <button onClick={() => window.location.reload()} style={{ background: "transparent", color: "var(--green)", border: "1px solid var(--green-border)", borderRadius: "12px", padding: "14px 32px", fontSize: "15px", cursor: "pointer" }}>Refresh payment status</button>}
       </div>
     </div>
   );
@@ -4892,7 +4954,7 @@ aws iam simulate-principal-policy \\
       {showStickyBar && (
         <div className="sticky-bottom-cta sticky-slide-up" style={{ position: "fixed", bottom: 0, left: 0, right: 0, zIndex: 90, background: "rgba(8,8,16,0.97)", backdropFilter: "blur(20px)", borderTop: "1px solid rgba(0,255,180,0.2)", padding: "12px 24px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", flexWrap: "wrap" }}>
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-            <span style={{ fontSize: "13px", color: "var(--text-dim)" }}>⚡ Review potential cloud and AI spend opportunities — free, 10–15 minutes</span>
+            <span style={{ fontSize: "13px", color: "var(--text-dim)" }}>⚡ Review potential cloud cost savings — free, 10–15 minutes</span>
           </div>
           <button className="glow-btn" onClick={() => goTo("intake")} style={{ background: "var(--green)", color: "#000", border: "none", borderRadius: "10px", padding: "11px 28px", fontSize: "14px", boxShadow: "0 0 20px rgba(0,255,180,0.3)", whiteSpace: "nowrap" }}>
             Start Free Cost Audit →
@@ -4915,7 +4977,7 @@ aws iam simulate-principal-policy \\
           </div>
           {/* ── HEADLINE ── */}
           <h1 className="display hero-h1 fade-up stagger-1" style={{ fontSize: "clamp(42px,6.5vw,82px)", fontWeight: 800, lineHeight: 1.0, letterSpacing: "-3px", color: "#fff", marginBottom: "20px" }}>
-            Find cloud &amp; AI spend waste.<br />
+            Find cloud cost savings.<br />
             <span style={{ position: "relative", display: "inline-block", background: "linear-gradient(135deg, #00ffb4 0%, #00d4ff 60%, #818cf8 100%)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>
               Without account access.
               <span style={{ position: "absolute", bottom: "-2px", left: 0, height: "2px", width: 0, background: "var(--green)", animation: "underline-draw 0.8s 0.5s ease-out forwards", borderRadius: "1px" }} />
@@ -4942,34 +5004,11 @@ aws iam simulate-principal-policy \\
                 </div>
               ))}
             </div>
-            {leadSubmitted ? (
-              <a href="/KloudAudit-2026-Cloud-Cost-Checklist.pdf" download
-                onClick={() => { window.gtag?.('event', 'lead_magnet_downloaded', {}); setShowLeadMagnet(false); }}
-                style={{ display:"block",width:"100%",padding:"14px",borderRadius:"12px",textDecoration:"none",textAlign:"center",background:"linear-gradient(135deg,var(--green),#00c896)",color:"#000",fontWeight:800,fontSize:"15px",boxShadow:"0 4px 20px rgba(0,255,180,0.3)" }}>
-                ⬇ Download PDF Now →
-              </a>
-            ) : (
-              <div style={{ display:"flex",flexDirection:"column",gap:"10px" }}>
-                <input
-                  type="email"
-                  placeholder="your@company.com (optional)"
-                  value={leadEmail}
-                  onChange={e => setLeadEmail(e.target.value)}
-                  style={{ width:"100%",padding:"12px 14px",background:"rgba(255,255,255,0.04)",border:"1.5px solid rgba(255,255,255,0.12)",borderRadius:"10px",color:"#fff",fontSize:"14px",boxSizing:"border-box" }}
-                />
-                <a href="/KloudAudit-2026-Cloud-Cost-Checklist.pdf" download
-                  onClick={() => {
-                    window.gtag?.('event', 'lead_magnet_downloaded', { has_email: !!leadEmail });
-                    if (leadEmail) {
-                      fetch('/api/audits', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ action:'lead_magnet', email: leadEmail }) }).catch(() => null);
-                    }
-                    setLeadSubmitted(true);
-                  }}
-                  style={{ display:"block",width:"100%",padding:"14px",borderRadius:"12px",textDecoration:"none",textAlign:"center",background:"linear-gradient(135deg,var(--green),#00c896)",color:"#000",fontWeight:800,fontSize:"15px",boxShadow:"0 4px 20px rgba(0,255,180,0.3)" }}>
-                  Get Free PDF →
-                </a>
-              </div>
-            )}
+            <a href="/KloudAudit-2026-Cloud-Cost-Checklist.pdf" download
+              onClick={() => { window.gtag?.('event', 'lead_magnet_downloaded', {}); setShowLeadMagnet(false); }}
+              style={{ display:"block",width:"100%",padding:"14px",borderRadius:"12px",textDecoration:"none",textAlign:"center",background:"linear-gradient(135deg,var(--green),#00c896)",color:"#000",fontWeight:800,fontSize:"15px",boxShadow:"0 4px 20px rgba(0,255,180,0.3)" }}>
+              ⬇ Download PDF →
+            </a>
             <button onClick={() => { localStorage.setItem('ka_lead_shown','1'); setShowLeadMagnet(false); }} style={{ display:"block",width:"100%",background:"none",border:"none",textAlign:"center",fontSize:"12px",color:"var(--text-muted)",marginTop:"12px",cursor:"pointer",fontFamily:"inherit",padding:0 }}>
               No thanks
             </button>
@@ -4978,7 +5017,7 @@ aws iam simulate-principal-policy \\
       )}
           {/* ── SUBHEADING ── */}
           <p className="hero-subheading fade-up stagger-2" style={{ fontSize: "18px", color: "var(--text-dim)", lineHeight: 1.75, maxWidth: "520px", margin: "0 auto 28px" }}>
-            A 10 - 15 minute guided self-assessment helps your team spot idle compute, oversized databases, and avoidable AI API spend, using what you already know. <strong style={{ color: "#fff" }}>No credentials, IAM roles, or agents.</strong>
+            A 10–15 minute guided self-assessment helps your team find idle compute, oversized databases, and avoidable cloud costs using what you already know. <strong style={{ color: "#fff" }}>No credentials, IAM roles, or agents.</strong>
           </p>
           <div className="methodology-note">
             <MethodologyNote />
@@ -4992,8 +5031,6 @@ aws iam simulate-principal-policy \\
                 { label: "GCP", color: "#4285f4" },
                 { label: "Azure", color: "#0078d4" },
                 { label: "Multi-Cloud", color: "#00ffb4" },
-                { label: "AI APIs", color: "#a78bfa", icon: "🤖", sublabel: "OpenAI · Anthropic · Bedrock · Vertex" },
-                { label: "AI Coding Tools", color: "#00d4ff", icon: "💻", sublabel: "Copilot · Cursor · Windsurf · Claude Code" },
               ].map(p => (
                 <button key={p.label}
                   role="radio" aria-checked={provider === p.label} tabIndex={0}
@@ -5008,6 +5045,18 @@ aws iam simulate-principal-policy \\
               ))}
             </div>
             <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: "0 0 8px" }}>Choose a scope to begin · no signup or cloud account connection</p>
+            <div style={{ display: "flex", gap: "10px", justifyContent: "center", flexWrap: "wrap" }}>
+              {[
+                { label: "AI APIs", color: "#a78bfa", icon: "🤖", sublabel: "OpenAI · Anthropic · Bedrock · Vertex" },
+                { label: "AI Coding Tools", color: "#00d4ff", icon: "💻", sublabel: "Copilot · Cursor · Windsurf · Claude Code" },
+              ].map(p => (
+                <button key={p.label}
+                  onClick={() => { window.gtag?.('event', 'audit_started', { provider: p.label }); setProvider(p.label); goTo("intake"); }}
+                  style={{ padding: "8px 14px", borderRadius: "10px", border: `1px solid ${p.color}40`, background: `${p.color}08`, color: p.color, fontSize: "12px", fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
+                  {p.icon} {p.label} <span style={{ opacity: 0.7 }}>· {p.sublabel}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* ── SECONDARY CTA ── */}
@@ -5060,7 +5109,7 @@ aws iam simulate-principal-policy \\
               { text: "✓ No signup · No card", highlight: false },
               { text: "⚡ Cost + Security audits", highlight: false },
               { text: "🛡 AWS · GCP · Azure", highlight: false },
-              { text: auditStats ? `👥 ${auditStats.totalAudits.toLocaleString()} audits completed` : "👥 Teams audited globally", highlight: false },
+              { text: auditStats ? `👥 ${auditStats.totalAudits.toLocaleString()} audits completed` : "🌍 For teams anywhere", highlight: false },
             ].map((item, i) => (
               <span key={i} style={{ fontSize: "12px", color: item.highlight ? "var(--green)" : "var(--text-muted)", background: item.highlight ? "rgba(0,255,180,0.06)" : "rgba(255,255,255,0.04)", border: `1px solid ${item.highlight ? "rgba(0,255,180,0.2)" : "rgba(255,255,255,0.08)"}`, borderRadius: "20px", padding: "4px 12px", whiteSpace: "nowrap", fontWeight: item.highlight ? 700 : 400 }}>
                 {item.text}
@@ -5548,7 +5597,7 @@ aws iam simulate-principal-policy \\
                 "Exact CLI commands for every issue",
                 "Terraform/IaC snippets included",
                 "Step-by-step — no Googling required",
-                "Delivered to inbox in 2 minutes",
+                "Delivered to inbox in 5 minutes",
                 "One-time purchase—no recurring fee",
                 "You choose which changes to implement",
               ].map(f => (
@@ -5575,7 +5624,7 @@ aws iam simulate-principal-policy \\
                 "Caching implementation with exact API parameters",
                 "Spend cap and alert configuration steps",
                 "Batch processing code included",
-                "Delivered to inbox in 2 minutes",
+                "Delivered to inbox in 5 minutes",
                 "Full refund if nothing is actionable",
               ].map(f => (
                 <div key={f} style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
@@ -5609,7 +5658,7 @@ aws iam simulate-principal-policy \\
                 "Compliance gap mapping (SOC 2, GDPR, ISO 27001)",
                 "30-day prioritised remediation roadmap",
                 "Share with your legal or compliance team",
-                "Delivered to inbox in 2 minutes",
+                "Delivered to inbox in 5 minutes",
               ].map(f => (
                 <div key={f} style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
                   <span style={{ color: "#f87171", fontSize: "12px", flexShrink: 0 }}>✓</span>
@@ -5653,7 +5702,7 @@ aws iam simulate-principal-policy \\
                 "Board-ready executive summary",
                 "3-phase action plan for leadership sign-off",
                 "Compliance framing (SOC 2, GDPR, ISO 27001)",
-                "In your inbox in ~2 minutes",
+                "In your inbox in ~5 minutes",
               ].map(f => (
                 <div key={f} style={{ display: "flex", gap: "7px", alignItems: "flex-start" }}>
                   <span style={{ color: "#818cf8", fontSize: "12px", flexShrink: 0, marginTop: "2px" }}>✓</span>
@@ -6212,8 +6261,9 @@ aws iam simulate-principal-policy \\
       e.preventDefault();
       if (!gateEmail) { goTo("report"); return; }
       setGateSending(true);
+      setGateError('');
       try {
-        await fetch("/api/email?action=send-report", {
+        const response = await fetch("/api/email?action=send-report", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -6228,7 +6278,16 @@ aws iam simulate-principal-policy \\
             companyName: companyName || "",
           }),
         });
-      } catch {}
+        if (!response.ok) {
+          const result = await response.json();
+          throw new Error(result.error || 'Unable to send your report');
+        }
+      } catch (error) {
+        console.error('Report email request failed:', error);
+        setGateError('We could not send your report just now. Please try again, or skip email to view the report.');
+        setGateSending(false);
+        return;
+      }
       saveAudit(gateEmail);
       window.gtag?.('event', 'email_submitted', { provider: provider });
       setGateSubmitted(true);
@@ -6249,13 +6308,14 @@ aws iam simulate-principal-policy \\
     ) : (
       <form onSubmit={handleGateSubmit} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
         <input
-          type="email" aria-label="Your work email address"
+          type="email" aria-label="Your work email address" required
           value={gateEmail} onChange={e => setGateEmail(e.target.value)}
           placeholder="you@company.com" autoFocus
           style={{ width: "100%", padding: "13px 15px", background: "rgba(255,255,255,0.06)", border: "1.5px solid rgba(255,255,255,0.2)", borderRadius: "10px", color: "#f8fafc", fontSize: "15px", outline: "none", boxSizing: "border-box", caretColor: "#00ffb4", fontFamily: "inherit" }}
           onFocus={e => e.target.style.borderColor = "#00ffb4"}
           onBlur={e => e.target.style.borderColor = "rgba(255,255,255,0.2)"}
         />
+        {gateError && <p role="alert" style={{ color: "#fca5a5", fontSize: "13px", margin: 0 }}>{gateError}</p>}
         <button type="submit" disabled={gateSending} style={{ width: "100%", padding: "14px", borderRadius: "10px", border: "none", background: "#00ffb4", color: "#000", fontWeight: 800, fontSize: "15px", cursor: gateSending ? "not-allowed" : "pointer", boxShadow: "0 4px 24px rgba(0,255,180,0.35)", fontFamily: "inherit", opacity: gateSending ? 0.7 : 1 }}>
           {gateSending ? "Sending…" : `Unlock all ${flagged.length} findings →`}
         </button>

@@ -15,7 +15,7 @@
 // - Structured logging: JSON logs for Vercel log drain compatibility.
 
 const stripe  = require('stripe')(process.env.STRIPE_SECRET_KEY);
-const { createClient } = require('@supabase/supabase-js');
+const { createServiceRoleClient } = require('./lib/_supabase');
 const sentry  = require('./lib/_sentry');
 
 // ── PRODUCT TYPE MAP ──────────────────────────────────────────────────────────
@@ -44,16 +44,16 @@ async function getRawBody(req) {
 
 // ── HANDLER ───────────────────────────────────────────────────────────────────
 module.exports = async function handler(req, res) {
-  // Initialise inside handler so env vars are available at call time.
-  // Must use service-role key — delivery_queue RLS denies the anon role (writes fail silently as 42501,
-  // which meant paid orders never got queued for delivery). Matches process-pending.js's admin client.
-  const supabase = createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY
-  );
-
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  let supabase;
+  try {
+    supabase = createServiceRoleClient();
+  } catch (err) {
+    log('error', 'webhook.supabase_unavailable', { error: err.message });
+    return res.status(503).json({ error: 'Webhook storage is not configured' });
   }
 
   // 1. Get raw body for Stripe signature verification
@@ -88,14 +88,14 @@ module.exports = async function handler(req, res) {
   }
 
   // 4. Resolve product type — explicit map prevents bundle → blueprint coercion
-  const productType = PRODUCT_TYPE_MAP[meta.type] || 'blueprint';
+  const productType = PRODUCT_TYPE_MAP[meta.type];
 
-  if (!PRODUCT_TYPE_MAP[meta.type]) {
+  if (!productType) {
     log('warn', 'webhook.unknown_product_type', {
       sessionId: session.id,
       rawType: meta.type,
-      resolvedTo: 'blueprint',
     });
+    return res.status(200).json({ received: true, skipped: 'unknown_product_type' });
   }
 
   if (productType === 'subscription') {

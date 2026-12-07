@@ -1,39 +1,62 @@
 // api/process-pending.js
-// KloudAudit — Async Delivery Processor + Follow-up Email Runner
+// KloudAudit — Async Delivery Processor
 //
-// Called by Vercel cron every minute (or external cron-job.org if on Hobby plan).
-// Single cron run handles two queues:
-//   1. delivery_queue  — pending blueprint jobs (Claude AI → Resend)
-//   2. follow_up_queue — post-purchase follow-up emails (day 7 / 14 / 30)
+// Invoke from an external scheduler; this repository does not configure Vercel Cron.
+// The worker delivers paid jobs and retires legacy promotional follow-up rows.
 //
 // Merged from send-followups.js to stay within Vercel Hobby's 12-function limit.
 
 const Anthropic = require('@anthropic-ai/sdk');
 const crypto    = require('crypto');
-const { createClient } = require('@supabase/supabase-js');
+const { createServiceRoleClient } = require('./lib/_supabase');
 const sentry = require('./lib/_sentry');
 const { sanitizeForPrompt } = require('./lib/_sanitize');
-const { generateUnsubscribeToken } = require('./lib/_unsubscribe');
-
-// Builds a one-click unsubscribe link, signed when a secret is configured.
-function unsubscribeUrl(email) {
-  const token = generateUnsubscribeToken(email);
-  const base = `https://www.kloudaudit.eu/api/audits?action=unsubscribe&email=${encodeURIComponent(email)}`;
-  return token ? `${base}&token=${token}` : base;
-}
 
 
 const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 // ── SUPABASE FACTORY — initialised inside handler to pick up env vars safely ──
-function getSupabase() {
-  return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
-}
 function getSupabaseAdmin() {
-  return createClient(
-    process.env.SUPABASE_URL,
-    process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY
-  );
+  return createServiceRoleClient();
+}
+
+async function claimDeliveryJob(supabaseAdmin, job) {
+  const { data, error } = await supabaseAdmin
+    .from('delivery_queue')
+    .update({
+      status: 'processing',
+      last_attempt_at: new Date().toISOString(),
+      attempts: (Number(job.attempts) || 0) + 1,
+    })
+    .eq('id', job.id)
+    .eq('status', 'pending')
+    .select('id')
+    .maybeSingle();
+
+  if (error) throw error;
+  return Boolean(data);
+}
+
+async function retireLegacyDeliveryJob(supabaseAdmin, jobId) {
+  const { error } = await supabaseAdmin
+    .from('delivery_queue')
+    .update({
+      status: 'failed',
+      error_message: 'Retired: promotional email requires separate consent',
+    })
+    .eq('id', jobId);
+  if (error) throw error;
+}
+
+async function retirePendingFollowUps(supabaseAdmin) {
+  const { error } = await supabaseAdmin
+    .from('follow_up_queue')
+    .update({
+      status: 'failed',
+      error: 'Retired: promotional email requires separate consent',
+    })
+    .eq('status', 'pending');
+  if (error && error.code !== '42P01') throw error;
 }
 
 // ── CRON GUARD — prevent concurrent runs ─────────────────────────────────────
@@ -755,20 +778,6 @@ function validateBlueprintQuality(content, productType, minimum) {
 
 // ── MAIN HANDLER ─────────────────────────────────────────────────────────────
 async function handler(req, res) {
-  // Initialise clients inside handler so env vars are available at call time
-  const supabase      = getSupabase();
-  const supabaseAdmin = getSupabaseAdmin();
-
-  let resend;
-  try {
-    const { Resend } = require('resend');
-    resend = new Resend(process.env.RESEND_API_KEY);
-  } catch(e) {
-    console.error('Resend load failed:', e.message);
-    return res.status(500).json({ error: 'Module load failed', detail: e.message });
-  }
-
-  try {
   // Allow GET (from cron) or POST (manual trigger)
   if (req.method !== 'GET' && req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -781,6 +790,18 @@ async function handler(req, res) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
+  let supabaseAdmin;
+  let resend;
+  try {
+    supabaseAdmin = getSupabaseAdmin();
+    const { Resend } = require('resend');
+    resend = new Resend(process.env.RESEND_API_KEY);
+  } catch (err) {
+    console.error('Delivery dependencies unavailable:', err.message);
+    return res.status(503).json({ error: 'Delivery service is not configured' });
+  }
+
+  try {
   let processed = 0;
   let failed    = 0;
   const results = [];
@@ -801,153 +822,31 @@ async function handler(req, res) {
 
     // 2. Process each job — mark as processing immediately
     for (const job of jobs) {
-      // Mark processing to reduce (not eliminate) duplicate risk
-      await supabaseAdmin
-        .from('delivery_queue')
-        .update({ status: 'processing', last_attempt_at: new Date().toISOString(), attempts: job.attempts + 1 })
-        .eq('id', job.id)
-        .eq('status', 'pending'); // only claim if still pending
+      if (job.scheduled_for && new Date(job.scheduled_for) > new Date()) {
+        results.push({ id: job.id, status: 'skipped', reason: 'not_scheduled' });
+        continue;
+      }
+      if (!await claimDeliveryJob(supabaseAdmin, job)) {
+        results.push({ id: job.id, status: 'skipped', reason: 'already_claimed' });
+        continue;
+      }
 
       try {
+        if (job.product_type === 'followup_email' || job.product_type === 'abandoned_audit_email') {
+          await retireLegacyDeliveryJob(supabaseAdmin, job.id);
+          results.push({ id: job.id, status: 'retired' });
+          processed++;
+          continue;
+        }
+
         const meta          = job.metadata;
         const email         = job.email;
-        const customerEmail = job.customer_email || job.email;
         const isSession     = job.product_type === 'consulting_session';
         const isSecur       = job.product_type === 'security_blueprint';
         const isBundle      = job.product_type === 'bundle';
         const isCfoReport   = job.product_type === 'cfo_report';
         const isAiAudit     = job.product_type === 'ai_blueprint';
         const isCodingToolsAudit = job.product_type === 'coding_tools_blueprint';
-
-        // ── 3-DAY FOLLOW-UP EMAIL ─────────────────────────────────────────────
-        if (job.product_type === 'followup_email') {
-          // Only process if scheduled_for time has passed
-          // Guard: delivery_queue may not have scheduled_for column — treat missing as ready
-          if (job.scheduled_for && new Date(job.scheduled_for) > new Date()) {
-            // Not ready yet — skip this job
-            continue;
-          }
-
-          const followUpHtml = `
-    <p>Hi,</p>
-    <p>It's been 3 days since you received your KloudAudit ${meta.original_product} Blueprint.</p>
-    <p>Quick check-in — have you had a chance to implement any of the quick wins?</p>
-    <p>The three fastest fixes for most teams:</p>
-    <ul>
-      <li>Dev/staging RDS auto-stop — 20 minutes, saves $200-600/mo</li>
-      <li>Delete unattached EBS volumes — 10 minutes, saves $50-200/mo</li>
-      <li>Release unused Elastic IPs — 5 minutes, saves $3-15/mo each</li>
-    </ul>
-    <p>If you hit any blockers with the CLI commands or Terraform snippets,
-    just reply to this email — I read every response personally.</p>
-    <p>Samuel<br/>Founder, KloudAudit<br/>kloudaudit.eu</p>
-  `;
-
-          await resend.emails.send({
-            from:    'Samuel — KloudAudit <admin@kloudaudit.eu>',
-            to:      [job.email],
-            subject: 'How are the fixes going? (KloudAudit follow-up)',
-            html:    followUpHtml,
-          });
-
-          await supabaseAdmin
-            .from('delivery_queue')
-            .update({ status: 'delivered', delivered_at: new Date().toISOString() })
-            .eq('id', job.id);
-
-          results.push({ id: job.id, status: 'delivered', email: job.email, type: 'followup_email' });
-          processed++;
-          continue;
-        }
-
-        if (job.product_type === 'abandoned_audit_email') {
-          // Only process if 48 hours have passed
-          // Guard: delivery_queue may not have scheduled_for column — treat missing as ready
-          if (job.scheduled_for && new Date(job.scheduled_for) > new Date()) {
-            continue;
-          }
-
-          const { data: purchased, error: purchaseError } = await supabase
-            .from('audits')
-            .select('blueprint_paid')
-            .eq('email', customerEmail)
-            .eq('blueprint_paid', true)
-            .limit(1);
-
-          if (purchaseError) {
-            throw purchaseError;
-          }
-
-          if (purchased && purchased.length > 0) {
-            await supabaseAdmin.from('delivery_queue')
-              .update({ status: 'delivered', delivered_at: new Date().toISOString() })
-              .eq('id', job.id);
-            results.push({ id: job.id, status: 'delivered', email: customerEmail, type: 'abandoned_audit_email', reason: 'already_purchased' });
-            processed++;
-            continue;
-          }
-
-          const abandonedMeta = job.metadata || {};
-          const savingsLine = abandonedMeta.savingsMin > 0
-            ? `$${Number(abandonedMeta.savingsMin).toLocaleString()}–$${Number(abandonedMeta.savingsMax).toLocaleString()}/month`
-            : '$500–$2,000/month';
-
-          const html = `
-<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;background:#080810;color:#e2e8f0;border-radius:12px;overflow:hidden">
-  <div style="background:#1a1a2e;padding:24px;border-bottom:3px solid #00ffb4">
-    <p style="font-size:11px;font-weight:700;color:#00ffb4;letter-spacing:2px;margin:0">KLOUDAUDIT</p>
-  </div>
-  <div style="padding:32px 28px">
-    <h2 style="font-size:20px;font-weight:700;color:#fff;margin:0 0 16px">
-      Your ${abandonedMeta.provider || 'Cloud'} audit found ${abandonedMeta.flaggedCount || 0} issues
-    </h2>
-    <p style="color:#94a3b8;line-height:1.6;margin:0 0 20px">
-      You ran a KloudAudit audit 24 hours ago and found
-      ${savingsLine} in recoverable spend. 
-      The free report shows what's wrong. 
-      The Blueprint shows exactly how to fix it.
-    </p>
-    <div style="background:#0f0f1a;border:1px solid rgba(0,255,180,0.2);border-radius:10px;padding:20px;margin-bottom:24px">
-      <p style="font-size:12px;font-weight:700;color:#00ffb4;margin:0 0 12px;letter-spacing:1px">WHAT THE BLUEPRINT INCLUDES</p>
-      ${['Exact CLI commands for every flagged issue',
-         'Terraform snippets ready to apply',
-         'Step-by-step verification commands',
-         'Priority order — quick wins first',
-         'Delivered to your inbox in 2 minutes'].map(f => 
-        `<p style="color:#94a3b8;font-size:13px;margin:0 0 8px">✓ ${f}</p>`
-      ).join('')}
-    </div>
-    <a href="https://www.kloudaudit.eu" 
-       style="display:block;text-align:center;background:#00ffb4;color:#000;font-weight:800;font-size:15px;padding:14px;border-radius:10px;text-decoration:none;margin-bottom:16px">
-      Get the Blueprint — $79 →
-    </a>
-    <p style="font-size:12px;color:#475569;text-align:center;margin:0">
-      💚 Money-back guarantee if no actionable findings. 
-      No questions asked.
-    </p>
-  </div>
-  <div style="padding:20px 28px;border-top:1px solid rgba(255,255,255,0.06)">
-    <p style="font-size:12px;color:#334155;margin:0">
-      Samuel Ayodele Adomeh · Founder, KloudAudit · kloudaudit.eu
-    </p>
-  </div>
-</div>`;
-
-          await resend.emails.send({
-            from:    'Samuel — KloudAudit <admin@kloudaudit.eu>',
-            to:      [customerEmail],
-            subject: `Your ${abandonedMeta.provider || 'Cloud'} audit: ${abandonedMeta.flaggedCount || 0} issues, ${savingsLine} recoverable`,
-            html,
-          });
-
-          await supabaseAdmin.from('delivery_queue')
-            .update({ status: 'delivered', delivered_at: new Date().toISOString() })
-            .eq('id', job.id);
-
-          results.push({ id: job.id, status: 'delivered', email: customerEmail, type: 'abandoned_audit_email' });
-          processed++;
-          continue;
-        }
 
         // ── CONSULTING SESSION — send confirmation to customer + alert to admin ─
         if (isSession) {
@@ -959,7 +858,29 @@ async function handler(req, res) {
               from:    'Samuel — KloudAudit <admin@kloudaudit.eu>',
               to:      [email],
               subject: '✅ Session booked — we\'ll confirm your slot within 24hrs',
-              html: `<!DOCTYPE html><html><body style="background:#07070f;font-family:system-ui;margin:0;padding:0;"><div style="max-width:600px;margin:0 auto;padding:40px 24px;"><div style="display:flex;align-items:center;gap:10px;margin-bottom:32px;"><div style="width:36px;height:36px;background:#00ffb4;border-radius:8px;font-size:18px;display:flex;align-items:center;justify-content:center;">⚡</div><span style="font-size:20px;font-weight:800;color:#fff;">KloudAudit</span></div><div style="background:linear-gradient(135deg,rgba(0,255,180,0.1),rgba(99,102,241,0.08));border:1.5px solid #00ffb4;border-radius:16px;padding:28px;margin-bottom:24px;"><p style="font-size:11px;font-weight:700;color:#00ffb4;letter-spacing:2px;text-transform:uppercase;margin:0 0 10px;">SESSION CONFIRMED</p><h1 style="font-size:26px;font-weight:800;color:#fff;margin:0 0 12px;">Payment received — session booked</h1><p style="font-size:15px;color:#94a3b8;line-height:1.7;margin:0;">Samuel will email you within 24 hours to agree on a time slot. Check <strong style="color:#fff;">admin@kloudaudit.eu</strong> — reply directly to that email to share your availability.</p></div><div style="background:#111827;border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:20px 24px;margin-bottom:24px;"><p style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:1px;margin:0 0 12px;">What to prepare</p>${["Your cloud provider console (read-only access helpful)", "Your current monthly bill or Cost Explorer screenshot", "The specific issues you want to fix", "Any Terraform or IaC files relevant to the audit"].map(i => `<div style="display:flex;gap:10px;margin-bottom:8px;"><span style="color:#00ffb4;flex-shrink:0;">→</span><p style="font-size:13px;color:#94a3b8;margin:0;">${i}</p></div>`).join('')}</div><p style="font-size:12px;color:#374151;text-align:center;">Questions? Reply to this email · admin@kloudaudit.eu</p></div></body></html>`,
+              html: `<!DOCTYPE html>
+<html><body style="background:#07070f;font-family:system-ui;margin:0;padding:0;">
+  <div style="max-width:600px;margin:0 auto;padding:40px 24px;">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:32px;">
+      <div style="width:36px;height:36px;background:#00ffb4;border-radius:8px;font-size:18px;display:flex;align-items:center;justify-content:center;">⚡</div>
+      <span style="font-size:20px;font-weight:800;color:#fff;">KloudAudit</span>
+    </div>
+    <div style="background:linear-gradient(135deg,rgba(0,255,180,0.1),rgba(99,102,241,0.08));border:1.5px solid #00ffb4;border-radius:16px;padding:28px;margin-bottom:24px;">
+      <p style="font-size:11px;font-weight:700;color:#00ffb4;letter-spacing:2px;text-transform:uppercase;margin:0 0 10px;">SESSION CONFIRMED</p>
+      <h1 style="font-size:26px;font-weight:800;color:#fff;margin:0 0 12px;">Payment received — session booked</h1>
+      <p style="font-size:15px;color:#94a3b8;line-height:1.7;margin:0;">Samuel will email you within 24 hours to agree on a time slot. Check <strong style="color:#fff;">admin@kloudaudit.eu</strong> — reply directly to that email to share your availability.</p>
+    </div>
+    <div style="background:#111827;border:1px solid rgba(255,255,255,0.08);border-radius:14px;padding:20px 24px;margin-bottom:24px;">
+      <p style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:1px;margin:0 0 12px;">What to prepare</p>
+      ${[
+        'A redacted billing export or sanitized Cost Explorer screenshots',
+        'The specific issues you want to fix',
+        'Sanitized Terraform or IaC snippets with secrets removed',
+      ].map(item => `<div style="display:flex;gap:10px;margin-bottom:8px;"><span style="color:#00ffb4;flex-shrink:0;">→</span><p style="font-size:13px;color:#94a3b8;margin:0;">${item}</p></div>`).join('')}
+    </div>
+    <p style="font-size:12px;color:#94a3b8;text-align:center;">Never share credentials or grant cloud-account access. Questions? Reply to this email · admin@kloudaudit.eu</p>
+  </div>
+</body></html>`,
             }),
             resend.emails.send({
               from:    'KloudAudit System <admin@kloudaudit.eu>',
@@ -1200,52 +1121,6 @@ async function handler(req, res) {
           })(),
         ]);
 
-        // 8. Queue post-purchase follow-up emails (day 7, 14, 30)
-        // Non-blocking — a failure here must never prevent blueprint delivery.
-        const now = new Date();
-        const followUps = [
-          { follow_up_type: 'day7',  days: 7  },
-          { follow_up_type: 'day14', days: 14 },
-          { follow_up_type: 'day30', days: 30 },
-        ].map(({ follow_up_type, days }) => ({
-          email:           job.email,
-          product_type:    job.product_type,
-          provider:        meta.provider || 'AWS',
-          follow_up_type,
-          send_at:         new Date(now.getTime() + days * 24 * 60 * 60 * 1000).toISOString(),
-          status:          'pending',
-          metadata: {
-            savingsMin:  meta.savingsMin,
-            savingsMax:  meta.savingsMax,
-            companyName: meta.companyName,
-          },
-        }));
-        supabaseAdmin
-          .from('follow_up_queue')
-          .insert(followUps)
-          .then(() => {})
-          .catch(err => console.warn('Follow-up queue insert failed (non-critical):', err.message));
-
-        // 9. Schedule 3-day follow-up email (non-blocking, idempotent via stripe_session_id suffix)
-        const followUpDate = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
-        supabaseAdmin
-          .from('delivery_queue')
-          .insert({
-            stripe_session_id: job.stripe_session_id + '_followup',
-            product_type:      'followup_email',
-            email:             job.email,
-            metadata: {
-              original_product: job.product_type,
-              provider:         meta.provider,
-              flagged_count:    (meta.flaggedIssueIds || '').split(',').filter(Boolean).length,
-              savings_min:      meta.savingsMin,
-            },
-            scheduled_for: followUpDate.toISOString(),
-            status:        'pending',
-          })
-          .then(() => {})
-          .catch(() => {}); // ignore 23505 duplicate — follow-up already scheduled
-
         console.log(`✅ Delivered: ${job.id} | ${email} | ${job.product_type} | cache:${cacheHit}`);
         results.push({ id: job.id, status: 'delivered', email, cacheHit });
         processed++;
@@ -1282,62 +1157,11 @@ async function handler(req, res) {
     }
 
     // ── FOLLOW-UP QUEUE ───────────────────────────────────────────────────────
-    // Process due post-purchase follow-up emails (day 7 / 14 / 30).
-    // Runs in the same cron tick after blueprint delivery to stay within the
-    // Vercel Hobby 12-function limit (merged from send-followups.js).
+    // Retire legacy follow-up rows instead of sending promotional messages.
     let followUpsSent = 0;
     try {
-      const nowTs = new Date();
-      const { data: followUps, error: fuError } = await supabaseAdmin
-        .from('follow_up_queue')
-        .select('*')
-        .eq('status', 'pending')
-        .lte('send_at', nowTs.toISOString())
-        .order('send_at', { ascending: true })
-        .limit(15);
+      await retirePendingFollowUps(supabaseAdmin);
 
-      if (fuError && fuError.code !== '42P01') throw fuError; // 42P01 = table not yet created
-
-      for (const fu of (followUps || [])) {
-        try {
-          const meta = { ...fu.metadata, email: fu.email, product_type: fu.product_type, provider: fu.provider };
-          const isSec = fu.product_type === 'security_blueprint';
-          const crossSellCost = `<div style="background:rgba(0,255,180,0.05);border:1px solid rgba(0,255,180,0.18);border-radius:14px;padding:20px 24px;margin-bottom:24px;"><p style="font-size:11px;font-weight:700;color:#00ffb4;letter-spacing:2px;text-transform:uppercase;margin:0 0 8px;">WHILE YOU'RE HARDENING YOUR INFRA</p><p style="font-size:14px;font-weight:700;color:#fff;margin:0 0 6px;">Have you checked what your ${fu.provider || 'cloud'} bill is hiding?</p><p style="font-size:13px;color:#94a3b8;line-height:1.6;margin:0 0 14px;">Free 15-minute cost audit — no credentials, no account access.</p><a href="https://www.kloudaudit.eu" style="display:inline-block;background:#00ffb4;color:#000;font-weight:800;font-size:13px;text-decoration:none;padding:10px 22px;border-radius:8px;">Run Free Cost Audit →</a></div>`;
-          const crossSellSec = `<div style="background:rgba(248,113,113,0.05);border:1px solid rgba(248,113,113,0.18);border-radius:14px;padding:20px 24px;margin-bottom:24px;"><p style="font-size:11px;font-weight:700;color:#f87171;letter-spacing:2px;text-transform:uppercase;margin:0 0 8px;">WHILE YOU'RE CUTTING COSTS</p><p style="font-size:14px;font-weight:700;color:#fff;margin:0 0 6px;">Have you checked your security posture?</p><p style="font-size:13px;color:#94a3b8;line-height:1.6;margin:0 0 14px;">Free 10-minute security audit, no credentials needed.</p><a href="https://www.kloudaudit.eu" style="display:inline-block;background:#f87171;color:#000;font-weight:800;font-size:13px;text-decoration:none;padding:10px 22px;border-radius:8px;">Run Free Security Audit →</a></div>`;
-          const unsubLink = `<p style="font-size:12px;color:#374151;text-align:center;margin:0;"><a href="${unsubscribeUrl(fu.email)}" style="color:#374151;">Unsubscribe</a></p>`;
-          const header = `<div style="display:flex;align-items:center;gap:10px;margin-bottom:32px;"><div style="width:36px;height:36px;background:#00ffb4;border-radius:8px;font-size:18px;display:flex;align-items:center;justify-content:center;">⚡</div><span style="font-size:20px;font-weight:800;color:#fff;">KloudAudit</span></div>`;
-
-          let html, subject;
-
-          if (fu.follow_up_type === 'day7') {
-            subject = `How's your ${isSec ? 'security' : 'cost'} implementation going?`;
-            html = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body style="margin:0;padding:0;background:#07070f;font-family:system-ui,sans-serif;"><div style="max-width:600px;margin:0 auto;padding:40px 24px;">${header}<p style="font-size:11px;font-weight:700;color:#00ffb4;letter-spacing:2px;text-transform:uppercase;margin:0 0 10px;">7-DAY CHECK-IN</p><h1 style="font-size:26px;font-weight:800;color:#fff;letter-spacing:-1px;margin:0 0 12px;">How's the implementation going?</h1><p style="font-size:15px;color:#94a3b8;line-height:1.7;margin:0 0 24px;">A week since you got your ${isSec ? 'Security' : 'Cost'} Blueprint. Most teams ship their first fix within 48 hours — the easiest one takes under 10 minutes.</p>${isSec ? crossSellCost : crossSellSec}<div style="border-top:1px solid rgba(255,255,255,0.06);padding-top:20px;">${unsubLink}</div></div></body></html>`;
-
-          } else if (fu.follow_up_type === 'day14') {
-            subject = 'Want a hand implementing the fixes? Book a 1:1 session';
-            const savMin = Number(meta.savingsMin || 0);
-            const savMax = Number(meta.savingsMax || 0);
-            html = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body style="margin:0;padding:0;background:#07070f;font-family:system-ui,sans-serif;"><div style="max-width:600px;margin:0 auto;padding:40px 24px;">${header}<p style="font-size:11px;font-weight:700;color:#818cf8;letter-spacing:2px;text-transform:uppercase;margin:0 0 10px;">14-DAY FOLLOW-UP</p><h1 style="font-size:26px;font-weight:800;color:#fff;letter-spacing:-1px;margin:0 0 12px;">Want a second set of eyes on the implementation?</h1><p style="font-size:15px;color:#94a3b8;line-height:1.7;margin:0 0 24px;">${savMin > 0 ? `Your blueprint identified $${savMin.toLocaleString()}–$${savMax.toLocaleString()}/month in potential savings. ` : ''}Some teams find it useful to have an expert walk through their setup to confirm everything is applied correctly.</p><div style="background:linear-gradient(135deg,rgba(129,140,248,0.08),rgba(0,255,180,0.05));border:1.5px solid rgba(129,140,248,0.3);border-radius:16px;padding:28px;margin-bottom:24px;text-align:center;"><p style="font-size:20px;font-weight:800;color:#fff;margin:0 0 16px;">Book a 60-min implementation session</p><a href="https://www.kloudaudit.eu" style="display:inline-block;background:linear-gradient(135deg,#818cf8,#6366f1);color:#fff;font-weight:800;font-size:14px;text-decoration:none;padding:13px 32px;border-radius:10px;">Book Implementation Session →</a></div><div style="border-top:1px solid rgba(255,255,255,0.06);padding-top:20px;">${unsubLink}</div></div></body></html>`;
-
-          } else if (fu.follow_up_type === 'day30') {
-            subject = `30 days on — time to re-run your ${fu.provider || 'cloud'} audit`;
-            html = `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body style="margin:0;padding:0;background:#07070f;font-family:system-ui,sans-serif;"><div style="max-width:600px;margin:0 auto;padding:40px 24px;">${header}<p style="font-size:11px;font-weight:700;color:#00ffb4;letter-spacing:2px;text-transform:uppercase;margin:0 0 10px;">30-DAY MILESTONE</p><h1 style="font-size:26px;font-weight:800;color:#fff;letter-spacing:-1px;margin:0 0 12px;">30 days on — has your score improved?</h1><p style="font-size:15px;color:#94a3b8;line-height:1.7;margin:0 0 24px;">Re-run the free audit to measure improvement and find anything that's drifted in since your last audit.</p><div style="text-align:center;margin-bottom:24px;"><a href="https://www.kloudaudit.eu" style="display:inline-block;background:#00ffb4;color:#000;font-weight:800;font-size:15px;text-decoration:none;padding:14px 36px;border-radius:10px;">Re-run Free Audit →</a></div><div style="background:rgba(99,102,241,0.06);border:1px solid rgba(99,102,241,0.2);border-radius:14px;padding:20px 24px;margin-bottom:24px;"><p style="font-size:14px;font-weight:700;color:#fff;margin:0 0 6px;">Track progress every month with our monthly plan.</p><p style="font-size:13px;color:#94a3b8;margin:0 0 14px;">Unlimited re-audits, score history, one discounted Blueprint/month.</p><a href="https://www.kloudaudit.eu" style="display:inline-block;color:#818cf8;font-weight:700;font-size:13px;text-decoration:none;padding:10px 22px;border-radius:8px;border:1px solid rgba(99,102,241,0.4);">See Monthly Plan →</a></div><div style="border-top:1px solid rgba(255,255,255,0.06);padding-top:20px;">${unsubLink}</div></div></body></html>`;
-
-          } else {
-            await supabaseAdmin.from('follow_up_queue').update({ status: 'failed', error: `unknown type: ${fu.follow_up_type}` }).eq('id', fu.id);
-            continue;
-          }
-
-          await resend.emails.send({ from: 'Samuel — KloudAudit <admin@kloudaudit.eu>', to: [fu.email], subject, html });
-          await supabaseAdmin.from('follow_up_queue').update({ status: 'sent', sent_at: nowTs.toISOString() }).eq('id', fu.id);
-          console.log(`✅ Follow-up sent: ${fu.follow_up_type} → ${fu.email}`);
-          followUpsSent++;
-
-        } catch (fuErr) {
-          console.error(`❌ Follow-up failed for ${fu.email}:`, fuErr.message);
-          await supabaseAdmin.from('follow_up_queue').update({ status: 'failed', error: fuErr.message }).eq('id', fu.id).catch(() => {});
-        }
-      }
     } catch (fuQueueErr) {
       // Non-fatal — blueprint delivery already succeeded; log and continue
       console.warn('Follow-up queue processing error (non-critical):', fuQueueErr.message);
@@ -1370,3 +1194,6 @@ module.exports.validateBlueprintQuality = validateBlueprintQuality;
 module.exports.renderReportMarkdown = renderReportMarkdown;
 module.exports.buildBundleAuditMetadata = buildBundleAuditMetadata;
 module.exports.getBundleIssueCount = getBundleIssueCount;
+module.exports.claimDeliveryJob = claimDeliveryJob;
+module.exports.retireLegacyDeliveryJob = retireLegacyDeliveryJob;
+module.exports.retirePendingFollowUps = retirePendingFollowUps;
